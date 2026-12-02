@@ -296,6 +296,13 @@ class NextSteps(unittest.TestCase):
         self.assertEqual([step["label"] for step in rules.next_steps(theirs(True), RULES)], ["Merge"])
         self.assertEqual(rules.next_steps(theirs(False), RULES), [])
 
+    def test_merge_follows_your_approval_of_a_contributor_pr_on_your_repo(self):
+        def theirs(repo="me/lib", commit="aaa"):
+            return snap(author="alice", repo=repo, my_review=mine_review("APPROVED", commit=commit))
+        self.assertEqual([step["label"] for step in rules.next_steps(theirs(), RULES)], ["Merge"])
+        self.assertEqual(rules.next_steps(theirs(commit="old"), RULES), [])
+        self.assertEqual(rules.next_steps(theirs(repo="o/r"), RULES), [])
+
     def test_a_rule_turned_off_drops_its_step(self):
         self.assertEqual(rules.next_steps(snap(decision="APPROVED"), validate_rules({"merge": False})), [])
 

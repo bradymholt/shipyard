@@ -152,8 +152,8 @@ def next_steps(snap, rules, cards=(), now=None):
         if any((c.get("auto_wait") or {}).get("hold") for c in cards):
             out.append({"kind": "merge_held", "label": "Merges when green", "tone": "muted",
                         "title": "Shipyard merges this once every check passes"})
-        # A bot's PR has no author to merge it, so whoever approved it does.
-        elif snap.get("author_bot") and (review or {}).get("state") == "APPROVED" and _mergeable(snap, rules):
+        # A bot's PR has no author to merge it, and a contributor to your repo usually can't.
+        elif _yours_to_merge(snap, review) and _mergeable({**snap, "decision": snap.get("decision") or "APPROVED"}, rules):
             out.append(dict(MERGE_STEP))
         return out
     pending = set(snap.get("requested") or [])
@@ -226,6 +226,15 @@ def next_steps(snap, rules, cards=(), now=None):
 
 
 MERGE_STEP = {"kind": "merge", "label": "Merge", "tone": "green"}
+
+
+def _yours_to_merge(snap, review):
+    if (review or {}).get("state") != "APPROVED":
+        return False
+    if snap.get("author_bot"):
+        return True
+    own_repo = snap.get("repo", "").split("/")[0].lower() == (snap.get("viewer") or "").lower()
+    return own_repo and review.get("commit") == snap.get("head")
 
 
 def _mergeable(snap, rules):
