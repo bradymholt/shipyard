@@ -4,6 +4,8 @@ import { mergeMergedLists, prKey } from "./data.js";
 
 const reviewRequested = (pr, login) => (pr.reviewRequests?.nodes || []).some((n) => n.requestedReviewer?.login === login);
 export const reviewRequestedForViewer = (pr) => reviewRequested(pr, state.viewer);
+const awaitingYou = (pr) => reviewRequestedForViewer(pr) || !!serverPr(pr)?.ownerReview;
+const onYourRepo = (pr) => (pr.repository?.nameWithOwner || "").split("/")[0].toLowerCase() === (state.viewer || "").toLowerCase();
 export const awaitingReview = (pr) => (pr.reviewRequests?.nodes || []).length > 0;
 
 // GitHub has no diff comment outside a review: "Add single comment" still creates a
@@ -16,7 +18,7 @@ function viewerGaveVerdict(pr) {
   const verdict = pr.viewerLatestReview?.state;
   if (verdict === "COMMENTED") {
     const requestedAt = serverPr(pr)?.requestedAt;
-    return (pr.viewerLatestReview?.onBehalfOf?.nodes || []).length > 0 ||
+    return onYourRepo(pr) || (pr.viewerLatestReview?.onBehalfOf?.nodes || []).length > 0 ||
       (!!requestedAt && requestedAt <= (pr.viewerLatestReview?.submittedAt || "")) ||
       (pr.latestOpinionatedReviews?.nodes || []).some((r) => r.author?.login === state.viewer);
   }
@@ -25,7 +27,7 @@ function viewerGaveVerdict(pr) {
 
 export function reviewItem(pr) {
   if (pr.author?.login === state.viewer) return false;
-  if (reviewRequestedForViewer(pr)) return true;
+  if (awaitingYou(pr)) return true;
   // viewerLatestReview only comes back on the reviewed-by fetch, so check that copy.
   const reviewed = state.reviewedPrs.find((r) => prKey(r) === prKey(pr));
   return !!reviewed && viewerGaveVerdict(reviewed);
@@ -67,7 +69,7 @@ function sortRank(pr) {
 
 function reviewSortRank(pr) {
   if (hasNewCommitsSinceReview(pr)) return 0;
-  if (reviewRequestedForViewer(pr)) return 1;
+  if (awaitingYou(pr)) return 1;
   return 2;
 }
 
@@ -117,7 +119,7 @@ function unaskedRereview(pr) {
 }
 
 export function reviewLaneOf(pr) {
-  return reviewRequestedForViewer(pr) || viewerReviewDismissed(pr) || unaskedRereview(pr) ? 0 : 1;
+  return awaitingYou(pr) || viewerReviewDismissed(pr) || unaskedRereview(pr) ? 0 : 1;
 }
 
 const FAILING_CONCLUSIONS = new Set(["FAILURE", "ERROR", "TIMED_OUT", "CANCELLED", "ACTION_REQUIRED", "STARTUP_FAILURE"]);

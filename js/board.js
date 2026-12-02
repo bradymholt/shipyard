@@ -65,6 +65,8 @@ function reviewBadge(pr) {
 function viewerReviewBadge(pr) {
   if (reviewRequestedForViewer(pr))
     return `<span class="review-badge pending">${ICONS.clock} Review requested</span>`;
+  if (serverPr(pr)?.ownerReview)
+    return `<span class="review-badge pending">${ICONS.clock} Needs your review</span>`;
   const reviewState = pr.viewerLatestReview?.state;
   if (reviewState === "DISMISSED")
     return `<span class="review-badge pending">${ICONS.dot} Your review was dismissed</span>`;

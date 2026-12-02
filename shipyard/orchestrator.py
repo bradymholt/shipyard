@@ -337,7 +337,7 @@ class Orchestrator:
         self.viewer = viewer
         for snap in snaps:
             # Search can drop a PR from one poll's results; the re-read says whether you're still on it.
-            involved = snap["mine"] or snap.get("requested_me") or snap.get("my_review")
+            involved = snap["mine"] or snap.get("requested_me") or snap.get("owner_review") or snap.get("my_review")
             if snap["state"] == "OPEN" and snap["id"] not in listed and not involved:
                 snap["dropped"] = True  # still open, but no longer yours to act on
                 for card in self.db.cards(snap["key"], ("open",)):
@@ -899,7 +899,7 @@ class Orchestrator:
         if snap.get("state") != "OPEN" or snap.get("dropped"):
             return []
         return [name for name, on in (("mine", snap["mine"]), ("requested", snap.get("requested_me")),
-                                      ("reviewed", snap.get("my_review"))) if on]
+                                      ("reviewed", snap.get("my_review")), ("owned", snap.get("owner_review"))) if on]
 
     def auto_approve_setting(self, snap):
         """Whether a re-review may approve this PR on its own: your choice, else the
@@ -1215,6 +1215,7 @@ class Orchestrator:
                              "submitted": now_iso(), "commit": snap.get("head")}
         snap["requested"] = [r for r in snap.get("requested") or [] if r != self.viewer]
         snap["requested_me"] = False
+        snap["owner_review"] = False
         self.db.save_pr(snap)
 
     def card_action(self, card_id, index, payload_override):
@@ -1403,7 +1404,8 @@ class Orchestrator:
                 "openThreads": sum(1 for t in snap.get("threads") or [] if not t.get("resolved")),
                 "snoozedUntil": self.db.snooze(key),
                 "waitingSince": ((snap.get("requested_at") or {}).get(snap.get("viewer")) or snap.get("ready_at")
-                                 or snap.get("created")) if snap.get("requested_me") else None,
+                                 or snap.get("created")) if snap.get("requested_me") or snap.get("owner_review") else None,
+                "ownerReview": bool(snap.get("owner_review")),
                 "requestedAt": (snap.get("requested_at") or {}).get(snap.get("viewer")),
                 "cards": open_cards,
                 "handled": [c for c in cards if c["status"] == "handled"],

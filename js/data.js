@@ -115,7 +115,7 @@ export function applyServerPrs() {
     const pr = { ...cp.pr };
     const lists = cp.lists || [];
     if (pr.state === "OPEN") {
-      if (lists.includes("mine") || lists.includes("requested")) prs.push(pr);
+      if (lists.includes("mine") || lists.includes("requested") || lists.includes("owned")) prs.push(pr);
       if (lists.includes("reviewed")) reviewed.push(pr);
     } else if (pr.mergedAt) {
       if (pr.author?.login === state.viewer) merged.push(pr);

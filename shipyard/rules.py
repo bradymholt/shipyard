@@ -138,7 +138,7 @@ def next_steps(snap, rules, cards=(), now=None):
     if not snap.get("mine"):
         review = snap.get("my_review")
         requested = snap.get("requested_me")
-        if requested and not review and rules.get("review"):
+        if (requested or snap.get("owner_review")) and not review and rules.get("review"):
             out.append({"kind": "review", "label": "Review", "tone": "gold"})
         asked = (requested and review) or (review or {}).get("state") == "DISMISSED"
         unasked = None if asked else _unasked(snap, rules, now or datetime.now(timezone.utc))
