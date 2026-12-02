@@ -21,7 +21,7 @@ from fixtures import VIEWER, check_run, pr_node
 
 class FakeGitHub:
     def __init__(self):
-        self.lists = {"author:@me": [], "review-requested:@me": [], "reviewed-by:@me": []}
+        self.lists = {"author:@me": [], "review-requested:@me": [], "reviewed-by:@me": [], "user:@me -author:@me": []}
         self.nodes = {}
         self.calls = []
         self.compare = {"files": [{"filename": "a.py", "status": "modified", "additions": 3, "deletions": 1}]}
@@ -766,6 +766,17 @@ class Reviews(OrchestratorCase):
         self.assertNotIn("event", body)  # pending: only you see it until you submit on GitHub
         self.assertEqual(body["comments"][0]["side"], "RIGHT")
         self.assertEqual(pr["cards"][0]["proposals"][0]["action"], "finish_on_github")
+
+    def test_a_pr_on_your_own_repo_waits_on_you_without_starting_a_pass(self):
+        self.gh.put(pr_node(number=6, author="stranger", repo="me/lib"), "user:@me -author:@me")
+        pr = self.poll()["me/lib#6"]
+        self.assertEqual((pr["lists"], pr["ownerReview"]), (["owned"], True))
+        self.assertEqual([s["kind"] for s in pr["steps"]], ["review"])
+        self.assertEqual(self.agent.runs, [])
+        reviewed = {"databaseId": 7, "state": "COMMENTED", "submittedAt": "2026-10-21T10:00:00Z", "commit": {"oid": "aaa"}}
+        self.gh.put(pr_node(number=6, author="stranger", repo="me/lib", my_review=reviewed, updated="2026-10-21T10:00:00Z"),
+                    "user:@me -author:@me", "reviewed-by:@me")
+        self.assertFalse(self.poll()["me/lib#6"]["ownerReview"])
 
     def test_clean_approval_stays_a_button_at_any_confidence(self):
         self.agent.answers["first-pass code review"] = {"summary": "Fine.", "proposals": [
