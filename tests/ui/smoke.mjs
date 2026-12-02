@@ -271,11 +271,18 @@ try {
   check((await sb.locator(".next-card pre").textContent()).includes("registry=https://mirror.example/"), "diff shows first");
   check((await sb.locator(".next-card .primary").allTextContents()).join() === "Re-run failed jobs", "a shown fix stays a plain button");
   check(await sb.locator('button.nc-run[data-action="apply_fix"]').count() === 1, "then Apply fix and push appears");
-  check(await sb.locator('a.btn-link:has-text("View log")').count() === 1, "CI card links the failing log");
+  check(await sb.locator('.next-card button[data-section="checks"]:has-text("View log")').count() === 1, "CI card offers the failing log");
   check(await sb.locator('.nc-suggest:has([data-suggest-on="rerun_checks"])').count() === 1, "a proposed re-run suggests turning automatic re-runs on");
   if (shots) await page.screenshot({ path: `${shots}/sidebar-suggest.png` });
   await sb.locator('[data-suggest-dismiss="rerun_checks"]').click();
   check(await sb.locator(".nc-suggest").count() === 0, "dismissing the suggestion hides it");
+  await sb.locator('.next-card button[data-section="checks"]').click();
+  await page.waitForSelector("#sidebar .ci-log", { timeout: 5000 }).catch(() => {});
+  const log = await sb.locator(".ci-log").textContent().catch(() => "");
+  check(log.includes("ETIMEDOUT") && (await sb.locator(".sb-main .th-tag").textContent()).includes("main"),
+    "View log opens Checks with the failing log's end and notes it also fails on the base");
+  if (shots) await page.screenshot({ path: `${shots}/sidebar-checks.png` });
+  await sb.locator("[data-expand]").click();
 
   await page.keyboard.press("Escape");  // the open sidebar covers the Ready lane
   await page.locator('.card[data-key="o/r#103"] .next-row').click();

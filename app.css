@@ -732,6 +732,11 @@ button.cv-react.on { border-color: color-mix(in srgb, var(--teal) 55%, var(--bor
 .th-reply textarea, .cv-compose textarea { width: 100%; font: 400 0.75rem/1.45 var(--sans); color: var(--fg); background: var(--surface);
   border: 1px solid var(--border); border-radius: 0.375rem; padding: 0.375rem 0.5rem; resize: vertical; }
 .th-reply textarea:focus, .cv-compose textarea:focus { outline: none; border-color: var(--teal); }
+.nc-actions.ci-actions { margin: 0 0 0.625rem; }
+.ci-fail-name { font: 600 0.75rem var(--sans); overflow-wrap: anywhere; }
+.ci-log { margin: 0; font: 400 0.6875rem/1.5 var(--mono); background: var(--bg-inset); border-radius: 0.375rem; padding: 0.5rem 0.625rem;
+  overflow: auto; max-height: 22rem; white-space: pre; }
+.ci-log .err { color: var(--red-text); font-weight: 500; }
 .md { font-size: 0.8125rem; line-height: 1.5; overflow-wrap: anywhere; min-width: 0; }
 .md > :first-child { margin-top: 0.25rem; }
 .md > :last-child { margin-bottom: 0; }
