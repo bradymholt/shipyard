@@ -146,9 +146,9 @@ TIMELINE_QUERY = """
 query($id: ID!) { node(id: $id) { ... on PullRequest {
   author { login } createdAt bodyHTML
   reviewThreads(first: 50) { nodes {
-    id isResolved isOutdated path line
+    id isResolved isOutdated path line startLine diffSide
     opener: comments(first: 1) { nodes { diffHunk } }
-    comments(first: 50) { nodes { id databaseId url createdAt bodyHTML author { login } ...Reactions } }
+    comments(first: 50) { nodes { id databaseId url createdAt body bodyHTML author { login } ...Reactions } }
   } }
   pendingReviews: reviews(first: 5, states: [PENDING]) { nodes { id body author { login }
     comments(first: 100) { nodes { id body path line originalLine outdated diffHunk } } } }

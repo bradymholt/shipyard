@@ -335,20 +335,7 @@ def apply_fix(gh, snap, payload, ctx):
     diff = payload.get("diff") or ""
     if not diff.strip():
         raise ActionError("There is no diff to apply.")
-    checkout = ctx.get("worktree")
-    if not checkout and snap.get("mine") and ctx.get("roots"):
-        checkout = worktrees.branch_worktree(snap["repo"], snap["branch"], ctx["roots"])
-        if not checkout["ok"]:
-            raise ActionError(f"Couldn't check out {snap['branch']} to apply the fix: {checkout['error']}")
-    if not checkout:
-        raise ActionError("The branch isn't checked out locally, so there is nowhere to apply the fix.")
-    path = checkout["path"]
-    if worktrees.has_tracked_changes(path):
-        raise ActionError("The checkout has uncommitted changes. Commit or stash them first.")
-    if worktrees.try_git(path, "symbolic-ref", "--short", "HEAD").strip() != snap["branch"]:
-        raise ActionError(f"The checkout isn't on {snap['branch']}.")
-    if worktrees.try_git(path, "rev-parse", "HEAD").strip() != snap.get("head"):
-        raise ActionError("The checkout isn't at the PR's head; pull first so the fix applies to what reviewers see.")
+    path = _pr_checkout(snap, ctx, "the fix")
     with tempfile.NamedTemporaryFile("w", suffix=".diff", delete=False) as fh:
         fh.write(diff if diff.endswith("\n") else diff + "\n")
         patch = fh.name
@@ -360,12 +347,74 @@ def apply_fix(gh, snap, payload, ctx):
                 raise ActionError(f"The diff doesn't apply cleanly: {error}")
     finally:
         os.unlink(patch)
-    message = payload.get("message") or "Fix the failing CI checks"
+    _commit_and_push(path, snap, payload.get("message") or "Fix the failing CI checks")
+    return "applied the fix and pushed"
+
+
+def _pr_checkout(snap, ctx, what):
+    """The path of the PR's local checkout, refusing unless it is on the PR's branch, clean,
+    and at the PR's head, so a change lands on what reviewers see."""
+    checkout = ctx.get("worktree")
+    if not checkout and snap.get("mine") and ctx.get("roots"):
+        checkout = worktrees.branch_worktree(snap["repo"], snap["branch"], ctx["roots"])
+        if not checkout["ok"]:
+            raise ActionError(f"Couldn't check out {snap['branch']} to apply {what}: {checkout['error']}")
+    if not checkout:
+        raise ActionError(f"The branch isn't checked out locally, so there is nowhere to apply {what}.")
+    path = checkout["path"]
+    if worktrees.has_tracked_changes(path):
+        raise ActionError("The checkout has uncommitted changes. Commit or stash them first.")
+    if worktrees.try_git(path, "symbolic-ref", "--short", "HEAD").strip() != snap["branch"]:
+        raise ActionError(f"The checkout isn't on {snap['branch']}.")
+    if worktrees.try_git(path, "rev-parse", "HEAD").strip() != snap.get("head"):
+        raise ActionError(f"The checkout isn't at the PR's head; pull first so {what} applies to what reviewers see.")
+    return path
+
+
+def _commit_and_push(path, snap, message):
     for args in (("commit", "-m", message), ("push", "origin", f"HEAD:{snap['branch']}")):
         error = worktrees.mutate_git(path, *args, timeout=120)
         if error:
             raise ActionError(error)
-    return "applied the fix and pushed"
+
+
+def splice_lines(text, start, end, replacement):
+    """text with its lines start..end (1-based, inclusive) replaced; an empty replacement deletes them."""
+    lines = text.splitlines(keepends=True)
+    if not 1 <= start <= end <= len(lines):
+        raise ActionError(f"Lines {start}-{end} aren't in the file anymore; pull and look again.")
+    eol = "\r\n" if lines[start - 1].endswith("\r\n") else "\n"
+    new = [line + eol for line in replacement.split("\n")] if replacement else []
+    if new and end == len(lines) and not lines[-1].endswith(("\n", "\r")):
+        new[-1] = new[-1][:-len(eol)]
+    return "".join(lines[:start - 1] + new + lines[end:])
+
+
+def apply_suggestion(gh, snap, payload, ctx):
+    """Commit a reviewer's suggested change in the PR's checkout and push it."""
+    rel = payload.get("path") or ""
+    line = int(payload.get("line") or 0)
+    start = int(payload.get("start_line") or line)
+    if not rel or not line or "suggestion" not in payload:
+        raise ActionError("Which suggestion?")
+    path = _pr_checkout(snap, ctx, "the suggestion")
+    root = os.path.realpath(path)
+    target = os.path.realpath(os.path.join(root, rel))
+    if not target.startswith(root + os.sep) or not os.path.isfile(target):
+        raise ActionError(f"{rel} isn't a file in the checkout.")
+    with open(target, encoding="utf-8", newline="") as fh:
+        text = fh.read()
+    with open(target, "w", encoding="utf-8", newline="") as fh:
+        fh.write(splice_lines(text, start, line, payload["suggestion"]))
+    error = worktrees.mutate_git(path, "add", "--", rel, timeout=30)
+    if error:
+        raise ActionError(error)
+    author = payload.get("author")
+    _commit_and_push(path, snap, f"Apply suggestion from @{author}" if author else "Apply review suggestion")
+    if payload.get("resolve") and payload.get("thread_id"):
+        _resolve(gh, payload["thread_id"], True)
+        return "applied a suggestion, pushed, and resolved its thread"
+    return "applied a suggestion and pushed"
 
 
 def draft_review(gh, snap, payload, ctx):
@@ -442,7 +491,7 @@ RUN = {
     "merge": merge, "mark_ready": mark_ready, "update_branch": update_branch,
     "post_reply": post_reply, "nudge": nudge, "approve": approve, "resolve_thread": resolve_thread, "react": react,
     "edit_draft_comment": edit_draft_comment, "delete_draft_comment": delete_draft_comment,
-    "submit_draft_review": submit_draft_review, "discard_draft_review": discard_draft_review,
+    "submit_draft_review": submit_draft_review, "apply_suggestion": apply_suggestion, "discard_draft_review": discard_draft_review,
     "comment_unresolved": comment_unresolved, "submit_review": submit_review, "apply_fix": apply_fix,
     "draft_review": draft_review, "push_merge": push_merge,
 }
