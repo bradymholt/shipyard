@@ -104,7 +104,7 @@ export function closeSidebar() {
 
 // Actions that change what the timeline read shows; a reaction doesn't touch the PR's updatedAt.
 const DETAIL_ACTIONS = new Set(["post_reply", "resolve_thread", "react", "edit_draft_comment", "delete_draft_comment",
-  "submit_draft_review", "discard_draft_review"]);
+  "submit_draft_review", "discard_draft_review", "apply_suggestion"]);
 const DRAFT_TEXT = new Set(["edit_draft_comment", "submit_draft_review"]);
 
 function refreshDetail(key) {
@@ -617,7 +617,22 @@ function hunkHtml(hunk) {
   return `<pre class="th-hunk">${lines.map((l) => `<span class="${l[0] === "+" ? "add" : l[0] === "-" ? "del" : ""}">${esc(l) || " "}</span>`).join("")}</pre>`;
 }
 
-function threadHtml(t) {
+// A reviewer's ```suggestion block, which replaces the commented lines when applied.
+function suggestionOf(body) {
+  const m = /```suggestion[^\n]*\n([\s\S]*?)```/.exec((body || "").replace(/\r\n/g, "\n"));
+  return m ? m[1].replace(/\n$/, "") : null;
+}
+
+function applyButtons(pr, t, c) {
+  const text = suggestionOf(c.body);
+  if (text === null || t.isResolved || t.isOutdated || !t.line || t.diffSide === "LEFT" || pr.author?.login !== state.viewer) return "";
+  const data = `data-pr-action="apply_suggestion" data-path="${esc(t.path)}" data-line="${t.line}" data-start-line="${t.startLine || t.line}"
+    data-suggestion="${esc(text)}" data-author="${esc(c.author?.login || "")}" data-thread-id="${esc(t.id)}"`;
+  return `<button type="button" class="nc-run" ${data}>Apply suggestion</button>
+    <button type="button" class="nc-run" ${data} data-resolve>Apply and resolve</button>`;
+}
+
+function threadHtml(pr, t) {
   const comments = t.comments?.nodes || [];
   const last = comments[comments.length - 1];
   const aside = t.isResolved ? "Resolved" : last?.author?.login ? `Last from @${esc(last.author.login)}` : "";
@@ -626,7 +641,7 @@ function threadHtml(t) {
       <span class="cv-aside">${aside}${comments[0]?.url ? ` · <a href="${esc(comments[0].url)}" target="_blank" rel="noopener">GitHub</a>` : ""}</span></div>
     ${hunkHtml(t.opener?.nodes?.[0]?.diffHunk)}
     ${comments.map((c) => `<div class="th-c"><div class="cv-h"><strong>@${esc(c.author?.login || "ghost")}</strong><span class="cv-aside">${agoSpan(c.createdAt)}</span></div>
-      <div class="md">${safeHtml(c.bodyHTML)}</div><div class="cv-foot">${reactionsHtml(c)}</div></div>`).join("")}
+      <div class="md">${safeHtml(c.bodyHTML)}</div><div class="cv-foot">${reactionsHtml(c)}${applyButtons(pr, t, c)}</div></div>`).join("")}
     ${threadActions(t, comments[0])}</div>`;
 }
 
@@ -654,9 +669,9 @@ function threadsPane(pr) {
   const resolved = all.filter((t) => t.isResolved);
   if (!all.length) return `<div class="sb-empty">No review threads.</div>`;
   const shown = showResolved.has(key);
-  return (open.length ? open.map(threadHtml).join("") : `<div class="sb-empty">No open threads.</div>`)
+  return (open.length ? open.map((t) => threadHtml(pr, t)).join("") : `<div class="sb-empty">No open threads.</div>`)
     + (resolved.length ? `<div class="nc-actions"><button type="button" class="nc-quiet" data-show-resolved>${shown ? "Hide" : "Show"} ${resolved.length} resolved</button></div>`
-      + (shown ? resolved.map(threadHtml).join("") : "") : "");
+      + (shown ? resolved.map((t) => threadHtml(pr, t)).join("") : "") : "");
 }
 
 const myPending = (d) => (d?.pendingReviews?.nodes || []).find((r) => r.author?.login === state.viewer);
@@ -926,6 +941,10 @@ $("#sidebar").addEventListener("click", async (e) => {
     if (btn.dataset.method) payload.method = btn.dataset.method;
     if (btn.dataset.commentId) payload.comment_id = /^\d+$/.test(btn.dataset.commentId) ? Number(btn.dataset.commentId) : btn.dataset.commentId;
     if (btn.dataset.reviewId) payload.review_id = btn.dataset.reviewId;
+    if (btn.dataset.suggestion !== undefined) {
+      Object.assign(payload, { path: btn.dataset.path, line: Number(btn.dataset.line), start_line: Number(btn.dataset.startLine),
+        suggestion: btn.dataset.suggestion, author: btn.dataset.author });
+    }
     if (btn.dataset.threadId) payload.thread_id = btn.dataset.threadId;
     if (btn.dataset.resolve !== undefined) payload.resolve = true;
     if (btn.dataset.unresolve !== undefined) payload.unresolve = true;

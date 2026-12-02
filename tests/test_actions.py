@@ -1,4 +1,8 @@
+import os
+import subprocess
+import tempfile
 import unittest
+from pathlib import Path
 
 from shipyard import actions
 from shipyard.github import GitHubError, log_excerpt
@@ -104,6 +108,35 @@ class Actions(unittest.TestCase):
         self.assertTrue(gh.calls[0][1].endswith("/comments/7/replies"))
         self.assertIn("resolveReviewThread", gh.calls[1][1])
         self.assertEqual(gh.calls[1][2], {"id": "T1"})
+
+    def test_apply_suggestion_commits_and_pushes(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            git = lambda cwd, *a: subprocess.run(["git", "-C", cwd, *a], check=True, capture_output=True, text=True).stdout.strip()
+            remote, work = os.path.join(tmp, "remote.git"), os.path.join(tmp, "work")
+            subprocess.run(["git", "init", "-q", "--bare", remote], check=True)
+            subprocess.run(["git", "clone", "-q", remote, work], check=True, capture_output=True)
+            for k, v in (("user.name", "t"), ("user.email", "t@example.com")):
+                git(work, "config", k, v)
+            git(work, "checkout", "-q", "-b", "feature")
+            Path(work, "app.py").write_text("a = 1\nretries = 5\nb = 2\n")
+            git(work, "add", "app.py")
+            git(work, "commit", "-q", "-m", "init")
+            s = snap(branch="feature", head=git(work, "rev-parse", "HEAD"))
+            gh = RecordingGitHub()
+            result = actions.run(gh, "apply_suggestion", s, {"path": "app.py", "line": 2, "suggestion": "MAX_RETRIES = 5",
+                                                             "author": "rev", "thread_id": "T1", "resolve": True}, {"worktree": {"path": work}})
+            self.assertEqual(result, "applied a suggestion, pushed, and resolved its thread")
+            self.assertEqual(Path(work, "app.py").read_text(), "a = 1\nMAX_RETRIES = 5\nb = 2\n")
+            self.assertEqual(git(remote, "log", "-1", "--format=%s", "feature"), "Apply suggestion from @rev")
+            with self.assertRaises(actions.ActionError):
+                actions.run(gh, "apply_suggestion", s, {"path": "../x", "line": 1, "suggestion": ""}, {"worktree": {"path": work}})
+
+    def test_splice_lines_replaces_and_deletes(self):
+        self.assertEqual(actions.splice_lines("a\nb\nc\n", 2, 3, "B\nC2\nD"), "a\nB\nC2\nD\n")
+        self.assertEqual(actions.splice_lines("a\nb\nc", 3, 3, "z"), "a\nb\nz")
+        self.assertEqual(actions.splice_lines("a\nb\n", 1, 1, ""), "b\n")
+        with self.assertRaises(actions.ActionError):
+            actions.splice_lines("a\n", 2, 2, "x")
 
     def test_log_excerpt_ends_at_the_last_error(self):
         log = "\n".join(["2026-01-01T00:00:00.1Z ##[group]Run tests", "2026-01-01T00:00:01.2Z 1 failed",

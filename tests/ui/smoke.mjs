@@ -200,6 +200,8 @@ try {
     "an open-threads count expands the sidebar to its Threads section");
   check(await sb.locator(".th").count() === 1 && (await sb.locator(".th").textContent()).includes("GitHub already retries")
     && await sb.locator(".th-hunk .add").count() === 1, "Threads shows the open thread with its comment and diff");
+  check(await sb.locator('.th [data-pr-action="apply_suggestion"][data-suggestion="    retries = 3"]').count() === 2,
+    "a suggested change on your PR offers Apply and Apply and resolve");
   await sb.locator("[data-show-resolved]").click();
   check(await sb.locator(".th.resolved").count() === 1, "resolved threads show on request");
   if (shots) await page.screenshot({ path: `${shots}/sidebar-threads.png` });
