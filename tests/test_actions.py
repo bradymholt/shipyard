@@ -97,6 +97,18 @@ class Actions(unittest.TestCase):
         with self.assertRaises(actions.ActionError):
             actions.run(RecordingGitHub(), "post_reply", snap(), {"body": "  "})
 
+    def test_reply_and_resolve(self):
+        gh = RecordingGitHub()
+        result = actions.run(gh, "post_reply", snap(), {"body": "Done.", "comment_id": 7, "thread_id": "T1", "resolve": True})
+        self.assertEqual(result, "replied on a review thread and resolved it")
+        self.assertTrue(gh.calls[0][1].endswith("/comments/7/replies"))
+        self.assertIn("resolveReviewThread", gh.calls[1][1])
+        self.assertEqual(gh.calls[1][2], {"id": "T1"})
+
+    def test_react_rejects_unknown_reactions(self):
+        with self.assertRaises(actions.ActionError):
+            actions.run(RecordingGitHub(), "react", snap(), {"subject_id": "C1", "content": "THUMBS_UP; drop"})
+
     def test_rerequest_splits_users_and_teams(self):
         gh = RecordingGitHub()
         actions.run(gh, "rerequest_review", snap(), {"reviewers": ["jm", "team:web"]})

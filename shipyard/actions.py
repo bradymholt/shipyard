@@ -209,9 +209,38 @@ def post_reply(gh, snap, payload, ctx):
     comment = payload.get("comment_id")
     if comment:
         gh.rest("POST", f"{_pulls(snap)}/comments/{int(comment)}/replies", {"body": body})
+        if payload.get("resolve") and payload.get("thread_id"):
+            _resolve(gh, payload["thread_id"], True)
+            return "replied on a review thread and resolved it"
         return "posted a reply on a review thread"
     _comment(gh, snap, body)
     return "posted a comment"
+
+
+def _resolve(gh, thread_id, resolved):
+    verb = "resolveReviewThread" if resolved else "unresolveReviewThread"
+    gh.graphql(f"mutation($id: ID!) {{ {verb}(input: {{threadId: $id}}) {{ clientMutationId }} }}", {"id": thread_id})
+
+
+def resolve_thread(gh, snap, payload, ctx):
+    if not payload.get("thread_id"):
+        raise ActionError("Which thread?")
+    resolved = not payload.get("unresolve")
+    _resolve(gh, payload["thread_id"], resolved)
+    return "resolved a review thread" if resolved else "reopened a review thread"
+
+
+REACTIONS = {"THUMBS_UP", "THUMBS_DOWN", "LAUGH", "HOORAY", "CONFUSED", "HEART", "ROCKET", "EYES"}
+
+
+def react(gh, snap, payload, ctx):
+    content = payload.get("content") or "THUMBS_UP"
+    if content not in REACTIONS or not payload.get("subject_id"):
+        raise ActionError("Which comment, and which reaction?")
+    verb = "removeReaction" if payload.get("remove") else "addReaction"
+    gh.graphql(f"mutation($id: ID!, $content: ReactionContent!) {{ {verb}(input: {{subjectId: $id, content: $content}}) "
+               "{ clientMutationId } }", {"id": payload["subject_id"], "content": content})
+    return "removed a reaction" if payload.get("remove") else "reacted to a comment"
 
 
 NUDGED = "nudged the reviewers"
@@ -371,7 +400,7 @@ RUN = {
     "rerun_checks": rerun_checks, "restart_runs": restart_runs, "rerequest_review": rerequest_review,
     "enable_auto_merge": enable_auto_merge, "disable_auto_merge": undo_enable_auto_merge,
     "merge": merge, "mark_ready": mark_ready, "update_branch": update_branch,
-    "post_reply": post_reply, "nudge": nudge, "approve": approve,
+    "post_reply": post_reply, "nudge": nudge, "approve": approve, "resolve_thread": resolve_thread, "react": react,
     "comment_unresolved": comment_unresolved, "submit_review": submit_review, "apply_fix": apply_fix,
     "draft_review": draft_review, "push_merge": push_merge,
 }

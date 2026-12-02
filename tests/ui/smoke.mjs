@@ -209,6 +209,17 @@ try {
     "Conversation shows comment and review text alongside the timeline");
   check(await page.evaluate(() => !window.__xss && !document.querySelector("#sidebar .md [onerror]")), "comment HTML is sanitized");
   if (shots) await page.screenshot({ path: `${shots}/sidebar-conversation.png` });
+  await sb.locator('.cv-react[data-subject="IC9"]').click();
+  await page.waitForSelector('#sidebar .cv-react.on[data-subject="IC9"]', { timeout: 5000 }).catch(() => {});
+  check((await sb.locator('.cv-react.on[data-subject="IC9"]').textContent())?.includes("2"), "a reaction posts and the count updates");
+  await sb.locator('.sb-rail [data-section="threads"]').click();
+  await sb.locator('.th [data-pr-action="resolve_thread"]:not([data-unresolve])').click();
+  await page.waitForFunction(() => !document.querySelector('#sidebar .th:not(.resolved)'), null, { timeout: 5000 }).catch(() => {});
+  check(await sb.locator(".th:not(.resolved)").count() === 0 && (await sb.locator(".sb-main").textContent()).includes("No open threads"),
+    "Resolve resolves the thread and the list updates");
+  await sb.locator('[data-pr-action="resolve_thread"][data-unresolve]').first().click();
+  await page.waitForSelector("#sidebar .th:not(.resolved) textarea", { timeout: 5000 }).catch(() => {});
+  check(await sb.locator(".th:not(.resolved) textarea").count() === 1, "Reopen brings the thread back with its reply box");
   await sb.locator("[data-expand]").click();
   check(await page.evaluate(() => !document.body.classList.contains("sidebar-wide")) && await sb.locator(".sb-activity").count() === 1,
     "collapsing returns to the narrow sidebar");
