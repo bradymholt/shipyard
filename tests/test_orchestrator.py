@@ -768,11 +768,15 @@ class Reviews(OrchestratorCase):
         self.assertEqual(pr["cards"][0]["proposals"][0]["action"], "finish_on_github")
 
     def test_a_pr_on_your_own_repo_waits_on_you_without_starting_a_pass(self):
+        bot = pr_node(number=7, author="dependabot", repo="me/lib")
+        bot["author"]["__typename"] = "Bot"
+        self.gh.put(bot, "user:@me -author:@me")
         self.gh.put(pr_node(number=6, author="stranger", repo="me/lib"), "user:@me -author:@me")
         pr = self.poll()["me/lib#6"]
         self.assertEqual((pr["lists"], pr["ownerReview"]), (["owned"], True))
         self.assertEqual([s["kind"] for s in pr["steps"]], ["review"])
         self.assertEqual(self.agent.runs, [])
+        self.assertTrue(self.comp.page_state()["prs"]["me/lib#7"]["ownerReview"])
         reviewed = {"databaseId": 7, "state": "COMMENTED", "submittedAt": "2026-10-21T10:00:00Z", "commit": {"oid": "aaa"}}
         self.gh.put(pr_node(number=6, author="stranger", repo="me/lib", my_review=reviewed, updated="2026-10-21T10:00:00Z"),
                     "user:@me -author:@me", "reviewed-by:@me")

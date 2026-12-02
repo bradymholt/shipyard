@@ -17,7 +17,7 @@ SEARCHES = {
     "mine": "is:pr is:open archived:false author:@me",
     "requested": "is:pr is:open archived:false review-requested:@me",
     "reviewed": "is:pr is:open archived:false reviewed-by:@me -author:@me",
-    "owned": "is:pr is:open archived:false draft:false user:@me -author:@me -author:app/dependabot",
+    "owned": "is:pr is:open archived:false draft:false user:@me -author:@me",
 }
 
 SEARCH_QUERY = """
@@ -463,7 +463,7 @@ def snapshot(node, viewer):
         "requested": requested,
         "requested_me": viewer in requested,
         "owner_review": (repo.split("/")[0].lower() == (viewer or "").lower() and author != viewer
-                         and (node.get("author") or {}).get("__typename") != "Bot" and not node.get("isDraft") and not mine),
+                         and not node.get("isDraft") and not mine),
         "requested_at": requested_at,
         "ready_at": ready_at,
         "reviews": reviews,
