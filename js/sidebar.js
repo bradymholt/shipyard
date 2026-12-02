@@ -101,6 +101,15 @@ export function closeSidebar() {
   render();
 }
 
+// Actions that change what the timeline read shows; a reaction doesn't touch the PR's updatedAt.
+const DETAIL_ACTIONS = new Set(["post_reply", "resolve_thread", "react"]);
+
+function refreshDetail(key) {
+  const cached = detailCache.get(key);
+  if (cached && !cached.loading) cached.updatedAt = null;
+  loadDetail(key);
+}
+
 // The timeline is read on demand, once per PR update.
 async function loadDetail(key) {
   const pr = findPr(key);
@@ -553,12 +562,12 @@ function conversationItems(pr, d) {
   const who = (x) => x?.login ? `@${x.login}` : "someone";
   for (const n of d?.timelineItems?.nodes || []) {
     if (n.__typename === "IssueComment") {
-      items.push({ at: n.createdAt, box: true, who: who(n.author), verb: "commented", html: n.bodyHTML, url: n.url });
+      items.push({ at: n.createdAt, box: true, who: who(n.author), verb: "commented", html: n.bodyHTML, url: n.url, node: n });
     } else if (n.__typename === "PullRequestReview") {
       // A reply in a review thread is its own empty COMMENTED review; Threads shows those.
       if (!n.bodyHTML && n.state === "COMMENTED") continue;
       items.push({ at: n.submittedAt, box: !!n.bodyHTML, who: who(n.author), verb: REVIEW_VERBS[n.state] || "reviewed",
-        state: n.state, html: n.bodyHTML, url: n.url });
+        state: n.state, html: n.bodyHTML, url: n.url, node: n });
     }
   }
   const rich = new Set(["IssueComment", "PullRequestReview"]);
@@ -572,11 +581,30 @@ function conversationPane(pr) {
   const key = prKey(pr);
   const loading = detailState(key);
   if (loading) return loading;
-  return `<ol class="cv">${conversationItems(pr, detailCache.get(key).data).map((e) => e.box
+  const field = `cv-${key}`;
+  const compose = `<div class="cv-compose">${textField(field, "")}<div class="nc-actions">
+    <button type="button" class="nc-run primary" data-pr-action="post_reply" data-field="${esc(field)}">Comment</button>
+    <span class="sb-empty">Posts on the PR as you.</span></div></div>`;
+  return compose + `<ol class="cv">${conversationItems(pr, detailCache.get(key).data).map((e) => e.box
     ? `<li class="cv-box${e.state ? ` cv-${e.state.toLowerCase()}` : ""}"><div class="cv-h"><strong>${esc(e.who)}</strong> ${esc(e.verb)}
         <span class="cv-aside">${agoSpan(e.at)}${e.url ? ` · <a href="${esc(e.url)}" target="_blank" rel="noopener">GitHub</a>` : ""}</span></div>
-        <div class="md">${safeHtml(e.html)}</div></li>`
+        <div class="md">${safeHtml(e.html)}</div>
+        ${e.node ? `<div class="cv-foot">${reactionsHtml(e.node)}${e.who !== `@${state.viewer}` && e.who !== "someone"
+          ? `<button type="button" class="nc-quiet" data-quote="${esc(field)}" data-who="${esc(e.who)}">Reply</button>` : ""}</div>` : ""}</li>`
     : `<li class="cv-event"><span class="act-when">${agoSpan(e.at)}</span><span>${e.shipyard ? '<span class="act-shipyard">Shipyard</span> ' : ""}${esc(e.text || `${e.who} ${e.verb}`)}</span></li>`).join("")}</ol>`;
+}
+
+const REACTION_EMOJI = { THUMBS_UP: "👍", THUMBS_DOWN: "👎", LAUGH: "😄", HOORAY: "🎉", CONFUSED: "😕", HEART: "❤️", ROCKET: "🚀", EYES: "👀" };
+
+// The reactions a comment has, each a toggle for yours, and a 👍 to add when it has none from you.
+function reactionsHtml(node) {
+  if (!node?.id) return "";
+  const groups = (node.reactionGroups || []).filter((g) => g.reactors?.totalCount && REACTION_EMOJI[g.content]);
+  if (!groups.some((g) => g.content === "THUMBS_UP")) groups.unshift({ content: "THUMBS_UP", viewerHasReacted: false, reactors: { totalCount: 0 } });
+  return `<span class="cv-reactions">${groups.map((g) =>
+    `<button type="button" class="nc-run cv-react${g.viewerHasReacted ? " on" : ""}" data-pr-action="react" data-subject="${esc(node.id)}"
+      data-content="${g.content}"${g.viewerHasReacted ? " data-remove" : ""} aria-pressed="${!!g.viewerHasReacted}"
+      title="${g.viewerHasReacted ? "Remove your reaction" : "React"}">${REACTION_EMOJI[g.content]}${g.reactors.totalCount ? ` ${g.reactors.totalCount}` : ""}</button>`).join("")}</span>`;
 }
 
 const HUNK_LINES = 6;
@@ -596,7 +624,21 @@ function threadHtml(t) {
       <span class="cv-aside">${aside}${comments[0]?.url ? ` · <a href="${esc(comments[0].url)}" target="_blank" rel="noopener">GitHub</a>` : ""}</span></div>
     ${hunkHtml(t.opener?.nodes?.[0]?.diffHunk)}
     ${comments.map((c) => `<div class="th-c"><div class="cv-h"><strong>@${esc(c.author?.login || "ghost")}</strong><span class="cv-aside">${agoSpan(c.createdAt)}</span></div>
-      <div class="md">${safeHtml(c.bodyHTML)}</div></div>`).join("")}</div>`;
+      <div class="md">${safeHtml(c.bodyHTML)}</div><div class="cv-foot">${reactionsHtml(c)}</div></div>`).join("")}
+    ${threadActions(t, comments[0])}</div>`;
+}
+
+function threadActions(t, first) {
+  const thread = `data-thread-id="${esc(t.id)}"`;
+  if (t.isResolved) {
+    return `<div class="nc-actions"><button type="button" class="nc-run" data-pr-action="resolve_thread" ${thread} data-unresolve>Reopen</button></div>`;
+  }
+  const field = `th-${t.id}`;
+  const reply = first?.databaseId ? `data-comment-id="${first.databaseId}" ${thread} data-field="${esc(field)}"` : "";
+  return `<div class="th-reply">${reply ? textField(field, "") : ""}<div class="nc-actions">
+    ${reply ? `<button type="button" class="nc-run primary" data-pr-action="post_reply" ${reply}>Reply</button>
+      <button type="button" class="nc-run" data-pr-action="post_reply" ${reply} data-resolve>Reply and resolve</button>` : ""}
+    <button type="button" class="nc-run" data-pr-action="resolve_thread" ${thread}>Resolve</button></div></div>`;
 }
 
 const threadLatest = (t) => { const c = t.comments?.nodes || []; return c[c.length - 1]?.createdAt || ""; };
@@ -697,6 +739,17 @@ $("#sidebar").addEventListener("click", async (e) => {
     $("#sidebar").scrollTop = 0;
     return;
   }
+  if ((btn = t("[data-quote]"))) {
+    const box = $("#sidebar").querySelector(`textarea[data-field="${CSS.escape(btn.dataset.quote)}"]`);
+    if (box) {
+      if (!box.value.includes(btn.dataset.who)) box.value = `${btn.dataset.who} ${box.value}`.trimEnd() + " ";
+      drafts.set(btn.dataset.quote, box.value);
+      box.focus();
+      box.setSelectionRange(box.value.length, box.value.length);
+      box.scrollIntoView({ block: "nearest" });
+    }
+    return;
+  }
   if ((btn = t("[data-show-resolved]"))) {
     if (showResolved.has(key)) showResolved.delete(key); else showResolved.add(key);
     return renderSidebar();
@@ -771,6 +824,11 @@ $("#sidebar").addEventListener("click", async (e) => {
     if (action === "approve" && field) payload.merge = !!$(`#sidebar [data-merge-on-approve="${field}"]`)?.checked;
     if (btn.dataset.reviewers) payload.reviewers = btn.dataset.reviewers.split(",");
     if (btn.dataset.method) payload.method = btn.dataset.method;
+    if (btn.dataset.commentId) payload.comment_id = Number(btn.dataset.commentId);
+    if (btn.dataset.threadId) payload.thread_id = btn.dataset.threadId;
+    if (btn.dataset.resolve !== undefined) payload.resolve = true;
+    if (btn.dataset.unresolve !== undefined) payload.unresolve = true;
+    if (btn.dataset.subject) Object.assign(payload, { subject_id: btn.dataset.subject, content: btn.dataset.content, remove: btn.dataset.remove !== undefined });
     return busy(btn, async () => {
       const data = btn.dataset.prAction
         ? await apiCall(`api/pr-action?key=${encodeURIComponent(key)}&action=${encodeURIComponent(action)}${btn.dataset.doneCard ? `&card=${encodeURIComponent(btn.dataset.doneCard)}` : ""}`, { payload })
@@ -790,6 +848,7 @@ $("#sidebar").addEventListener("click", async (e) => {
       if (action === "mark_ready" && pr) pr.isDraft = false;
       if ((action === "enable_auto_merge" || data?.merged === "auto_merge") && pr) pr.autoMergeRequest = { enabledAt: new Date().toISOString() };
       if (card) cp.cards = cp.cards.filter((c) => c !== card);
+      if (DETAIL_ACTIONS.has(action)) refreshDetail(key);
       if (merged) closeSidebar();
       else render();
     });

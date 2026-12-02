@@ -35,6 +35,8 @@ class DemoGitHub(FakeGitHub):
     def __init__(self):
         super().__init__()
         self.merged = {"author:@me": [], "reviewed-by:@me": []}
+        self.resolved = {"T2"}
+        self.reacted = set()
 
     def graphql(self, query, variables=None):
         q = (variables or {}).get("q", "")
@@ -59,16 +61,22 @@ class DemoGitHub(FakeGitHub):
         if "is:merged" in q:
             nodes = self.merged["reviewed-by:@me" if "reviewed-by:@me" in q else "author:@me"]
             return {"search": {"pageInfo": {"hasNextPage": False, "endCursor": None}, "nodes": copy.deepcopy(nodes)}}
+        if "resolveReviewThread" in query:
+            (self.resolved.discard if "unresolve" in query else self.resolved.add)(variables["id"])
+            return {}
+        if "Reaction(" in query:
+            (self.reacted.discard if "removeReaction" in query else self.reacted.add)(variables["id"])
+            return {}
         if "node(id:" in query:
             return {"node": {
                 "author": {"login": "me"}, "createdAt": ago(hours=6), "bodyHTML": "<p>Retries webhook sends.</p>",
                 "reviewThreads": {"nodes": [
-                    {"id": "T1", "isResolved": False, "isOutdated": False, "path": "webhooks.py", "line": 12,
+                    {"id": "T1", "isResolved": "T1" in self.resolved, "isOutdated": False, "path": "webhooks.py", "line": 12,
                      "opener": {"nodes": [{"diffHunk": "@@ -10,2 +10,3 @@\n def send(event):\n-    retries = 3\n+    retries = 5"}]},
                      "comments": {"nodes": [{"databaseId": 501, "url": "https://github.com/o/r/pull/101#discussion_r501",
                                              "createdAt": ago(hours=2), "author": {"login": "rev"},
                                              "bodyHTML": "<p>Why retry 5 times? GitHub already retries.</p>"}]}},
-                    {"id": "T2", "isResolved": True, "isOutdated": True, "path": "webhooks.py", "line": 3,
+                    {"id": "T2", "isResolved": "T2" in self.resolved, "isOutdated": True, "path": "webhooks.py", "line": 3,
                      "opener": {"nodes": [{"diffHunk": "@@ -1 +1 @@\n+import time"}]},
                      "comments": {"nodes": [{"databaseId": 502, "url": "https://github.com/o/r/pull/101#discussion_r502",
                                              "createdAt": ago(hours=3), "author": {"login": "rev"},
@@ -76,7 +84,9 @@ class DemoGitHub(FakeGitHub):
                 "timelineItems": {"nodes": [
                     {"__typename": "PullRequestCommit", "commit": {"messageHeadline": "Retry failed deliveries",
                                                                     "committedDate": ago(hours=5)}},
-                    {"__typename": "IssueComment", "createdAt": ago(hours=4), "author": {"login": "ana"},
+                    {"__typename": "IssueComment", "id": "IC9", "createdAt": ago(hours=4), "author": {"login": "ana"},
+                     "reactionGroups": [{"content": "THUMBS_UP", "viewerHasReacted": "IC9" in self.reacted,
+                                         "reactors": {"totalCount": 1 + ("IC9" in self.reacted)}}],
                      "url": "https://github.com/o/r/pull/101#issuecomment-9",
                      "bodyHTML": "<p>Can this wait for the <code>v2</code> cut?</p><img src=x onerror=\"window.__xss=1\">"},
                     {"__typename": "PullRequestReview", "state": "CHANGES_REQUESTED", "submittedAt": ago(hours=2),

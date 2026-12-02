@@ -717,6 +717,18 @@ body.sidebar-wide #sidebar { width: min(880px, calc(100% - 4rem)); }
 .th-hunk .add { background: color-mix(in srgb, var(--green) 14%, transparent); }
 .th-hunk .del { background: color-mix(in srgb, var(--red) 12%, transparent); }
 .th-c { border-top: 1px solid var(--border-soft); padding-top: 0.375rem; }
+.cv-compose { margin-bottom: 0.75rem; }
+.cv-compose .sb-empty { margin-left: 0.25rem; }
+.cv-foot { display: flex; align-items: center; gap: 0.375rem; margin-top: 0.375rem; }
+.cv-foot:empty { display: none; }
+.cv-foot .nc-quiet { border: none; background: none; padding: 0.125rem 0.25rem; font-size: 0.75rem; color: var(--fg-muted); }
+.cv-foot .nc-quiet:hover { color: var(--fg); }
+.cv-reactions { display: flex; flex-wrap: wrap; gap: 0.25rem; }
+button.cv-react { padding: 0 0.4375rem; border-radius: 999px; font-size: 0.75rem; line-height: 1.5rem; }
+button.cv-react.on { border-color: color-mix(in srgb, var(--teal) 55%, var(--border)); background: color-mix(in srgb, var(--teal) 10%, var(--surface)); }
+.th-reply textarea, .cv-compose textarea { width: 100%; font: 400 0.75rem/1.45 var(--sans); color: var(--fg); background: var(--surface);
+  border: 1px solid var(--border); border-radius: 0.375rem; padding: 0.375rem 0.5rem; resize: vertical; }
+.th-reply textarea:focus, .cv-compose textarea:focus { outline: none; border-color: var(--teal); }
 .md { font-size: 0.8125rem; line-height: 1.5; overflow-wrap: anywhere; min-width: 0; }
 .md > :first-child { margin-top: 0.25rem; }
 .md > :last-child { margin-bottom: 0; }
