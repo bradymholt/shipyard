@@ -28,7 +28,8 @@ let lastSidebarHtml = "";
 const WIDE_KEY = "ghpr.sidebarWide";
 let wide = (() => { try { return localStorage.getItem(WIDE_KEY) === "1"; } catch { return false; } })();
 let section = "next";
-const SECTIONS = { next: "Next", draft: "My draft review", conversation: "Conversation", threads: "Threads" };
+const SECTIONS = { next: "Next", draft: "My draft review", conversation: "Conversation", threads: "Threads", checks: "Checks" };
+const checkLogs = new Map();  // key -> { failing, loading, data, error }, read when Checks shows
 const showResolved = new Set();  // PR keys whose resolved threads are shown
 
 function setWide(on) {
@@ -298,8 +299,7 @@ function serverCardHtml(pr, card, first) {
   const cls = `next-card${first ? " first" : ""}`;
   const dismiss = `<button type="button" class="sb-close nc-x" data-dismiss="${card.id}" title="Dismiss" aria-label="Dismiss">${CLOSE_ICON}</button>`;
   const title = esc(PASS_LABELS[card.pass] || card.title || "Next");
-  const viewLog = card.pass === "ci_failed" && failingChecks(pr)[0]?.url
-    ? `<a class="btn-link" href="${esc(failingChecks(pr)[0].url)}" target="_blank" rel="noopener">View log</a>` : "";
+  const viewLog = card.pass === "ci_failed" && failingChecks(pr).length ? `<button type="button" data-section="checks">View log</button>` : "";
   // Whether a re-run makes sense can hinge on what only you know (say, you freed a quota).
   const rerun = (card.proposals || []).some((p) => p.action === "rerun_checks") ? ""
     : card.auto_wait?.manual ? cancelWaitButton(card)
@@ -420,7 +420,7 @@ function derivedCardHtml(pr, chip) {
         quiet: `@${pr.author?.login} updated this after your review but hasn't asked you to look again.`,
       }[chip.unasked] || "The author asked you to look again." }[chip.kind];
     actionsHtml = runPassButton(PASS_FOR_CHIP[chip.kind], "primary") + continueButton(pr)
-      + (chip.kind === "fix_ci" && failingChecks(pr)[0]?.url ? `<a class="btn-link" href="${esc(failingChecks(pr)[0].url)}" target="_blank" rel="noopener">View log</a>` : "");
+      + (chip.kind === "fix_ci" && failingChecks(pr).length ? `<button type="button" data-section="checks">View log</button>` : "");
   } else {
     return "";
   }
@@ -702,18 +702,61 @@ function draftPane(pr) {
           data-confirm="Discard the review${comments.length ? ` and its ${comments.length} comment${comments.length === 1 ? "" : "s"}` : ""}?">Discard</button></div></div>`;
 }
 
+// Read again when the failing set changes, which covers a new push too.
+async function loadCheckLogs(pr) {
+  const key = prKey(pr);
+  const failing = `${pr.headRefOid}:${failingChecks(pr).map((c) => c.name).join(",")}`;
+  const cached = checkLogs.get(key);
+  if (cached && (cached.loading || cached.failing === failing)) return;
+  checkLogs.set(key, { failing, loading: true, data: cached?.data || null });
+  let entry;
+  try {
+    entry = { failing, data: await apiGet(`api/check-logs?key=${encodeURIComponent(key)}`) };
+  } catch (err) {
+    entry = { failing, data: cached?.data || null, error: err.message };
+  }
+  checkLogs.set(key, entry);
+  if (sidebarKey === key) renderSidebar();
+}
+
+function checksPane(pr) {
+  const key = prKey(pr);
+  if (!failingChecks(pr).length) {
+    return `<div class="sb-empty">${rollupState(pr) === "PENDING" ? "Checks are still running." : "No failing checks."}</div>`;
+  }
+  loadCheckLogs(pr);
+  const entry = checkLogs.get(key);
+  const onBase = new Set(serverPr(pr)?.failingOnBase || []);
+  const actions = `<div class="nc-actions ci-actions">${runPassButton("ci_failed", "primary")}${promptButton(pr, "fix_ci", "Fix")}
+    <button type="button" class="nc-run" data-pr-action="rerun_checks">${esc(ACTION_LABELS.rerun_checks)}</button></div>`;
+  if (!entry?.data) {
+    return actions + `<div class="sb-empty">${entry?.error ? `Couldn't read the logs: ${esc(entry.error)}` : "Reading the failing logs…"}</div>`;
+  }
+  return actions + entry.data.checks.map((c) => `<div class="th"><div class="th-h"><span class="ci-fail-name">${esc(c.workflow ? `${c.workflow} / ${c.name}` : c.name)}</span>
+      ${onBase.has(c.name) ? `<span class="th-tag">Also failing on ${esc(pr.baseRefName || "base")}</span>` : ""}
+      <span class="cv-aside">${c.url ? `<a href="${esc(c.url)}" target="_blank" rel="noopener">Full log</a>` : ""}</span></div>
+    ${c.log ? `<pre class="ci-log">${c.log.split("\n").map((l) => l.startsWith("##[error]")
+      ? `<span class="err">${esc(l.slice(9))}</span>` : esc(l)).join("\n")}</pre>`
+      : `<div class="sb-empty">No log for this check${c.url ? "; it reports elsewhere" : ""}.</div>`}</div>`).join("");
+}
+
 function wideBody(pr) {
   const d = detailCache.get(prKey(pr))?.data;
   const pending = myPending(d);
-  const counts = d ? {
-    draft: pending?.comments?.nodes?.length,
-    conversation: (d.timelineItems?.nodes || []).filter((n) => n.bodyHTML).length,
-    threads: (d.reviewThreads?.nodes || []).filter((t) => !t.isResolved).length,
-  } : {};
+  const counts = {
+    checks: failingChecks(pr).length,
+    ...d && {
+      draft: pending?.comments?.nodes?.length,
+      conversation: (d.timelineItems?.nodes || []).filter((n) => n.bodyHTML).length,
+      threads: (d.reviewThreads?.nodes || []).filter((t) => !t.isResolved).length,
+    },
+  };
   const hasDraft = pending || (!d && polledPending(pr)) || section === "draft";
-  const rail = Object.entries(SECTIONS).filter(([id]) => id !== "draft" || hasDraft).map(([id, label]) =>
+  const hasChecks = !!rollupState(pr) || section === "checks";
+  const rail = Object.entries(SECTIONS).filter(([id]) => (id !== "draft" || hasDraft) && (id !== "checks" || hasChecks)).map(([id, label]) =>
     `<button type="button" role="tab" aria-selected="${section === id}" data-section="${id}">${label}${counts[id] ? `<span class="sb-rail-n">${counts[id]}</span>` : ""}</button>`).join("");
   const pane = section === "draft" ? draftPane(pr)
+    : section === "checks" ? checksPane(pr)
     : section === "conversation" ? conversationPane(pr)
     : section === "threads" ? threadsPane(pr)
     : nextSection(pr) + autoApproveSection(pr) + sessionSection(pr);

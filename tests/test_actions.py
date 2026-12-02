@@ -1,7 +1,7 @@
 import unittest
 
 from shipyard import actions
-from shipyard.github import GitHubError
+from shipyard.github import GitHubError, log_excerpt
 
 from fixtures import check_run, snap
 
@@ -104,6 +104,12 @@ class Actions(unittest.TestCase):
         self.assertTrue(gh.calls[0][1].endswith("/comments/7/replies"))
         self.assertIn("resolveReviewThread", gh.calls[1][1])
         self.assertEqual(gh.calls[1][2], {"id": "T1"})
+
+    def test_log_excerpt_ends_at_the_last_error(self):
+        log = "\n".join(["2026-01-01T00:00:00.1Z ##[group]Run tests", "2026-01-01T00:00:01.2Z 1 failed",
+                         "2026-01-01T00:00:01.3Z ##[endgroup]", "2026-01-01T00:00:02.0Z ##[error]Process exited with code 1",
+                         "2026-01-01T00:00:03.0Z Post job cleanup."])
+        self.assertEqual(log_excerpt(log), "1 failed\n##[error]Process exited with code 1")
 
     def test_submit_draft_review(self):
         gh = RecordingGitHub()
