@@ -37,6 +37,10 @@ class DemoGitHub(FakeGitHub):
         self.merged = {"author:@me": [], "reviewed-by:@me": []}
         self.resolved = {"T2"}
         self.reacted = set()
+        self.pending = {"id": "PRR1", "body": "Close; two small things.", "author": {"login": "me"}, "comments": {"nodes": [
+            {"id": "PRC1", "body": "Name this `MAX_RETRIES`.", "path": "webhooks.py", "line": 12, "outdated": False,
+             "diffHunk": "@@ -10,2 +10,3 @@\n def send(event):\n+    retries = 5"},
+            {"id": "PRC2", "body": "nit: trailing space", "path": "webhooks.py", "line": 14, "outdated": False, "diffHunk": ""}]}}
 
     def graphql(self, query, variables=None):
         q = (variables or {}).get("q", "")
@@ -67,8 +71,20 @@ class DemoGitHub(FakeGitHub):
         if "Reaction(" in query:
             (self.reacted.discard if "removeReaction" in query else self.reacted.add)(variables["id"])
             return {}
+        if "updatePullRequestReviewComment" in query:
+            for c in self.pending["comments"]["nodes"]:
+                if c["id"] == variables["id"]:
+                    c["body"] = variables["body"]
+            return {}
+        if "deletePullRequestReviewComment" in query:
+            self.pending["comments"]["nodes"] = [c for c in self.pending["comments"]["nodes"] if c["id"] != variables["id"]]
+            return {}
+        if "submitPullRequestReview" in query or "deletePullRequestReview(" in query:
+            self.pending = None
+            return {}
         if "node(id:" in query:
             return {"node": {
+                "pendingReviews": {"nodes": [copy.deepcopy(self.pending)] if self.pending else []},
                 "author": {"login": "me"}, "createdAt": ago(hours=6), "bodyHTML": "<p>Retries webhook sends.</p>",
                 "reviewThreads": {"nodes": [
                     {"id": "T1", "isResolved": "T1" in self.resolved, "isOutdated": False, "path": "webhooks.py", "line": 12,

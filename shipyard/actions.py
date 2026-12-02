@@ -374,6 +374,46 @@ def draft_review(gh, snap, payload, ctx):
     return "drafted a pending review on GitHub"
 
 
+def _need(payload, field, what):
+    value = payload.get(field)
+    if not value:
+        raise ActionError(f"Which {what}?")
+    return value
+
+
+def edit_draft_comment(gh, snap, payload, ctx):
+    gh.graphql("mutation($id: ID!, $body: String!) { updatePullRequestReviewComment("
+               "input: {pullRequestReviewCommentId: $id, body: $body}) { clientMutationId } }",
+               {"id": _need(payload, "comment_id", "comment"), "body": _text(payload)})
+    return "edited a comment in your draft review"
+
+
+def delete_draft_comment(gh, snap, payload, ctx):
+    gh.graphql("mutation($id: ID!) { deletePullRequestReviewComment(input: {id: $id}) { clientMutationId } }",
+               {"id": _need(payload, "comment_id", "comment")})
+    return "deleted a comment from your draft review"
+
+
+REVIEW_EVENTS = {"COMMENT", "APPROVE", "REQUEST_CHANGES"}
+
+
+def submit_draft_review(gh, snap, payload, ctx):
+    event = payload.get("event") or "COMMENT"
+    if event not in REVIEW_EVENTS:
+        raise ActionError(f"Unknown review verdict: {event}")
+    body = (payload.get("body") or "").strip()
+    gh.graphql("mutation($id: ID!, $event: PullRequestReviewEvent!, $body: String) { submitPullRequestReview("
+               "input: {pullRequestReviewId: $id, event: $event, body: $body}) { clientMutationId } }",
+               {"id": _need(payload, "review_id", "review"), "event": event, "body": body})
+    return {"COMMENT": "submitted your review", "APPROVE": "approved", "REQUEST_CHANGES": "requested changes"}[event]
+
+
+def discard_draft_review(gh, snap, payload, ctx):
+    gh.graphql("mutation($id: ID!) { deletePullRequestReview(input: {pullRequestReviewId: $id}) { clientMutationId } }",
+               {"id": _need(payload, "review_id", "review")})
+    return "discarded your draft review"
+
+
 def push_merge(gh, snap, payload, ctx):
     """Push the merge commit a conflicts pass made, once the PR's head is still the one
     it merged into. A plain push, so a branch that moved since is refused."""
@@ -401,6 +441,8 @@ RUN = {
     "enable_auto_merge": enable_auto_merge, "disable_auto_merge": undo_enable_auto_merge,
     "merge": merge, "mark_ready": mark_ready, "update_branch": update_branch,
     "post_reply": post_reply, "nudge": nudge, "approve": approve, "resolve_thread": resolve_thread, "react": react,
+    "edit_draft_comment": edit_draft_comment, "delete_draft_comment": delete_draft_comment,
+    "submit_draft_review": submit_draft_review, "discard_draft_review": discard_draft_review,
     "comment_unresolved": comment_unresolved, "submit_review": submit_review, "apply_fix": apply_fix,
     "draft_review": draft_review, "push_merge": push_merge,
 }

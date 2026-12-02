@@ -1205,7 +1205,7 @@ class Orchestrator:
 
     def record_review(self, snap, action, payload):
         """Save a review you just submitted, so the card doesn't fall back to "Review" until the poll sees it."""
-        if action == "submit_review":
+        if action in ("submit_review", "submit_draft_review"):
             state = REVIEW_STATES.get(payload.get("event"), "COMMENTED")
         else:
             state = {"approve": "APPROVED", "comment_unresolved": "COMMENTED"}.get(action)

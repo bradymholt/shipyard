@@ -220,6 +220,26 @@ try {
   await sb.locator('[data-pr-action="resolve_thread"][data-unresolve]').first().click();
   await page.waitForSelector("#sidebar .th:not(.resolved) textarea", { timeout: 5000 }).catch(() => {});
   check(await sb.locator(".th:not(.resolved) textarea").count() === 1, "Reopen brings the thread back with its reply box");
+  await sb.locator('.sb-rail [data-section="draft"]').click();
+  await page.waitForSelector('#sidebar [data-pr-action="submit_draft_review"]');
+  check(await sb.locator(".th textarea").count() === 3, "My draft review shows each pending comment and the summary, editable");
+  if (shots) await page.screenshot({ path: `${shots}/sidebar-draft.png` });
+  await sb.locator('textarea[data-field="dr-PRC1"]').fill("Call this `MAX_RETRIES`.");
+  await sb.locator('[data-pr-action="edit_draft_comment"][data-comment-id="PRC1"]').click();
+  await page.waitForTimeout(600);
+  check(await sb.locator('textarea[data-field="dr-PRC1"]').inputValue() === "Call this `MAX_RETRIES`.", "Save keeps the edited comment");
+  const del = sb.locator('[data-pr-action="delete_draft_comment"][data-comment-id="PRC2"]');
+  await del.click();
+  check(await sb.locator('textarea[data-field="dr-PRC2"]').count() === 1 && (await del.textContent()).includes("Delete this comment?"),
+    "Delete asks once more before deleting");
+  await del.click();
+  await page.waitForFunction(() => !document.querySelector('#sidebar textarea[data-field="dr-PRC2"]'), null, { timeout: 5000 }).catch(() => {});
+  check(await sb.locator('textarea[data-field="dr-PRC2"]').count() === 0, "a confirmed Delete removes the comment");
+  await sb.locator('select[data-field="drs-PRR1-event"]').selectOption("REQUEST_CHANGES");
+  await sb.locator('[data-pr-action="submit_draft_review"]').click();
+  await page.waitForFunction(() => !document.querySelector('#sidebar .sb-rail [data-section="draft"]'), null, { timeout: 5000 }).catch(() => {});
+  check(await sb.locator('.sb-rail [data-section="draft"]').count() === 0 && await sb.locator('.sb-rail [aria-selected="true"]').textContent() === "Next",
+    "submitting the draft review returns to Next and drops the section");
   await sb.locator("[data-expand]").click();
   check(await page.evaluate(() => !document.body.classList.contains("sidebar-wide")) && await sb.locator(".sb-activity").count() === 1,
     "collapsing returns to the narrow sidebar");

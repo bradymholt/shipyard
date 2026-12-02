@@ -105,6 +105,14 @@ class Actions(unittest.TestCase):
         self.assertIn("resolveReviewThread", gh.calls[1][1])
         self.assertEqual(gh.calls[1][2], {"id": "T1"})
 
+    def test_submit_draft_review(self):
+        gh = RecordingGitHub()
+        self.assertEqual(actions.run(gh, "submit_draft_review", snap(), {"review_id": "R1", "event": "APPROVE", "body": " LGTM "}), "approved")
+        self.assertIn("submitPullRequestReview", gh.calls[0][1])
+        self.assertEqual(gh.calls[0][2], {"id": "R1", "event": "APPROVE", "body": "LGTM"})
+        with self.assertRaises(actions.ActionError):
+            actions.run(gh, "submit_draft_review", snap(), {"review_id": "R1", "event": "MERGE"})
+
     def test_react_rejects_unknown_reactions(self):
         with self.assertRaises(actions.ActionError):
             actions.run(RecordingGitHub(), "react", snap(), {"subject_id": "C1", "content": "THUMBS_UP; drop"})
