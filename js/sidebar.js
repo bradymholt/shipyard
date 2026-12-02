@@ -1,6 +1,6 @@
 // The PR sidebar: next steps, proposals, the pinned session, and activity.
 import { $, saveStoredSet, state, storedSet } from "./base.js";
-import { AGENT_ICONS, agoSpan, BACK_ICON, busy, clip, CLOSE_ICON, DEFAULT_AGENT_ICON, esc, fmtCode, GITHUB_ICON, showError, timeAgo } from "./html.js";
+import { AGENT_ICONS, agoSpan, BACK_ICON, busy, clip, CLOSE_ICON, COLLAPSE_ICON, DEFAULT_AGENT_ICON, esc, EXPAND_ICON, fmtCode, GITHUB_ICON, safeHtml, showError, timeAgo } from "./html.js";
 import { apiCall, apiGet, apiJson, apiPost, automationHeld, saveSetting, worktreeFor } from "./server.js";
 import { prKey } from "./data.js";
 import { agentName, serverPr, serverSteps, failingChecks, findPr, isReviewPr, markMerged, markSeen, markRequested, markReviewed, REVIEW_STATES, rollupState, stageOf } from "./prs.js";
@@ -23,6 +23,19 @@ const detailCache = new Map();  // key -> { updatedAt, loading, data, error }
 let sessionChoices = null;      // { key, sessions } while the re-pin picker is open
 
 let lastSidebarHtml = "";
+
+// Expanded, the sidebar widens and splits into sections, so comments and threads have room.
+const WIDE_KEY = "ghpr.sidebarWide";
+let wide = (() => { try { return localStorage.getItem(WIDE_KEY) === "1"; } catch { return false; } })();
+let section = "next";
+const SECTIONS = { next: "Next", conversation: "Conversation", threads: "Threads" };
+const showResolved = new Set();  // PR keys whose resolved threads are shown
+
+function setWide(on) {
+  wide = on;
+  try { localStorage.setItem(WIDE_KEY, on ? "1" : "0"); } catch { /* private mode */ }
+  document.body.classList.toggle("sidebar-wide", on);
+}
 
 const AUTO_HELD_LABELS = { approve: "Auto-approve", rerun_checks: "Auto re-run", apply_fix: "Auto-fix",
   enable_auto_merge: "Auto-merge" };
@@ -74,6 +87,7 @@ const HOW_PINNED = { "pr-url": "opened this PR", branch: "ran gh pr create for t
 
 export function openSidebar(key) {
   sidebarKey = key;
+  document.body.classList.toggle("sidebar-wide", wide);
   sessionChoices = null;
   document.body.classList.add("sidebar-open");
   render();
@@ -164,6 +178,8 @@ function sidebarHeader(pr) {
   const cp = serverPr(pr);
   const wt = worktreeFor(pr);
   const comments = pr.comments?.totalCount || 0;
+  const open = serverPr(pr)?.openThreads || 0;
+  const jump = (to, text) => wide ? `<span>${text}</span>` : `<button type="button" class="sb-jump" data-section="${to}">${text}</button>`;
   const size = pr.additions != null
     ? `<span><span class="f-add">+${pr.additions}</span> <span class="f-del">−${pr.deletions}</span> · ${pr.changedFiles} file${pr.changedFiles === 1 ? "" : "s"}</span>` : "";
   let launch = `<a class="wt-link" href="${esc(pr.url)}" target="_blank" rel="noopener" title="Open on GitHub">${GITHUB_ICON}<span>GitHub</span></a>`;
@@ -176,10 +192,11 @@ function sidebarHeader(pr) {
     <div class="sb-top">
       <button type="button" class="sb-back" data-close>${BACK_ICON}Board</button>
       <div class="sb-where">${esc(pr.repository?.nameWithOwner || "")} · #${pr.number} · ${esc(pr.headRefName || "")}</div>
+      <button type="button" class="sb-close sb-expand" data-expand title="${wide ? "Collapse" : "Expand to read comments and threads"}" aria-label="${wide ? "Collapse" : "Expand"}" aria-pressed="${wide}">${wide ? COLLAPSE_ICON : EXPAND_ICON}</button>
       <button type="button" class="sb-close" data-close title="Close (Esc)" aria-label="Close">${CLOSE_ICON}</button>
     </div>
     <div class="sb-title"><a href="${esc(pr.url)}" target="_blank" rel="noopener">${fmtCode(pr.title)}</a></div>
-    <div class="sb-state"><span>${esc(stageOf(pr))}</span>${checksText(pr)}${size}${comments ? `<span>${comments} comment${comments === 1 ? "" : "s"}</span>` : ""}</div>
+    <div class="sb-state"><span>${esc(stageOf(pr))}</span>${checksText(pr)}${size}${comments ? jump("conversation", `${comments} comment${comments === 1 ? "" : "s"}`) : ""}${open ? jump("threads", `${open} open thread${open === 1 ? "" : "s"}`) : ""}</div>
     <div class="sb-launch">${launch}</div>`;
 }
 
@@ -366,7 +383,7 @@ function derivedCardHtml(pr, chip) {
       : pr.reviewDecision === "CHANGES_REQUESTED" ? "requested changes" : "left review comments";
     body = `${chip.reviewers.join(", ")} ${verb}${open ? ` · ${open} open thread${open === 1 ? "" : "s"}` : ""}.`;
     actionsHtml = (chip.approval ? afterApprovalButton(pr) : "") + promptButton(pr, "address_feedback", "Address", chip.approval ? "" : "primary") + (chip.approval
-      ? `<a class="btn-link" href="${esc(pr.url)}" target="_blank" rel="noopener">View on GitHub</a>` : rerequest);
+      ? `<button type="button" data-section="conversation">Read the review</button>` : rerequest);
   } else if (chip.kind === "resolve_conflicts") {
     body = `This branch conflicts with ${pr.baseRefName || "its base"}, so it can't merge until they're resolved.`;
     actionsHtml = `<button type="button" class="nc-run primary" data-run-pass="conflicts">Fix conflicts</button>` + promptButton(pr, "resolve_conflicts", "Resolve");
@@ -522,6 +539,97 @@ function activitySection(pr) {
     `<li><span class="act-when">${agoSpan(e.at)}</span><span>${e.shipyard ? '<span class="act-shipyard">Shipyard</span> ' : ""}${esc(e.text)}</span></li>`).join("")}</ul></div>`;
 }
 
+function detailState(key) {
+  const d = detailCache.get(key);
+  if (d?.data) return null;
+  return `<div class="sb-empty">${d?.error ? `Couldn't read the PR from GitHub: ${esc(d.error)}` : "Reading the PR from GitHub…"}</div>`;
+}
+
+const REVIEW_VERBS = { APPROVED: "approved", CHANGES_REQUESTED: "requested changes", COMMENTED: "reviewed", DISMISSED: "reviewed (dismissed)" };
+
+// Comments and reviews with something to read get a box; the rest of the timeline stays one line each.
+function conversationItems(pr, d) {
+  const items = [];
+  const who = (x) => x?.login ? `@${x.login}` : "someone";
+  for (const n of d?.timelineItems?.nodes || []) {
+    if (n.__typename === "IssueComment") {
+      items.push({ at: n.createdAt, box: true, who: who(n.author), verb: "commented", html: n.bodyHTML, url: n.url });
+    } else if (n.__typename === "PullRequestReview") {
+      // A reply in a review thread is its own empty COMMENTED review; Threads shows those.
+      if (!n.bodyHTML && n.state === "COMMENTED") continue;
+      items.push({ at: n.submittedAt, box: !!n.bodyHTML, who: who(n.author), verb: REVIEW_VERBS[n.state] || "reviewed",
+        state: n.state, html: n.bodyHTML, url: n.url });
+    }
+  }
+  const rich = new Set(["IssueComment", "PullRequestReview"]);
+  const events = timelineEntries({ timelineItems: { nodes: (d?.timelineItems?.nodes || []).filter((n) => !rich.has(n.__typename)) } });
+  items.push(...events, ...(serverPr(pr)?.activity || []).map((a) => ({ at: a.at, text: a.text, shipyard: true })));
+  if (d?.createdAt) items.push({ at: d.createdAt, box: true, who: who(d.author), verb: "opened the PR", html: d.bodyHTML || "<p><em>No description.</em></p>", url: pr.url });
+  return items.filter((e) => e.at).sort((a, b) => new Date(b.at) - new Date(a.at));
+}
+
+function conversationPane(pr) {
+  const key = prKey(pr);
+  const loading = detailState(key);
+  if (loading) return loading;
+  return `<ol class="cv">${conversationItems(pr, detailCache.get(key).data).map((e) => e.box
+    ? `<li class="cv-box${e.state ? ` cv-${e.state.toLowerCase()}` : ""}"><div class="cv-h"><strong>${esc(e.who)}</strong> ${esc(e.verb)}
+        <span class="cv-aside">${agoSpan(e.at)}${e.url ? ` · <a href="${esc(e.url)}" target="_blank" rel="noopener">GitHub</a>` : ""}</span></div>
+        <div class="md">${safeHtml(e.html)}</div></li>`
+    : `<li class="cv-event"><span class="act-when">${agoSpan(e.at)}</span><span>${e.shipyard ? '<span class="act-shipyard">Shipyard</span> ' : ""}${esc(e.text || `${e.who} ${e.verb}`)}</span></li>`).join("")}</ol>`;
+}
+
+const HUNK_LINES = 6;
+
+function hunkHtml(hunk) {
+  const lines = (hunk || "").split("\n").filter((l) => !l.startsWith("@@")).slice(-HUNK_LINES);
+  if (!lines.length) return "";
+  return `<pre class="th-hunk">${lines.map((l) => `<span class="${l[0] === "+" ? "add" : l[0] === "-" ? "del" : ""}">${esc(l) || " "}</span>`).join("")}</pre>`;
+}
+
+function threadHtml(t) {
+  const comments = t.comments?.nodes || [];
+  const last = comments[comments.length - 1];
+  const aside = t.isResolved ? "Resolved" : last?.author?.login ? `Last from @${esc(last.author.login)}` : "";
+  return `<div class="th${t.isResolved ? " resolved" : ""}"><div class="th-h"><span class="th-path">${esc(t.path || "")}${t.line ? `:${esc(t.line)}` : ""}</span>
+      ${t.isOutdated ? '<span class="th-tag">Outdated</span>' : ""}
+      <span class="cv-aside">${aside}${comments[0]?.url ? ` · <a href="${esc(comments[0].url)}" target="_blank" rel="noopener">GitHub</a>` : ""}</span></div>
+    ${hunkHtml(t.opener?.nodes?.[0]?.diffHunk)}
+    ${comments.map((c) => `<div class="th-c"><div class="cv-h"><strong>@${esc(c.author?.login || "ghost")}</strong><span class="cv-aside">${agoSpan(c.createdAt)}</span></div>
+      <div class="md">${safeHtml(c.bodyHTML)}</div></div>`).join("")}</div>`;
+}
+
+const threadLatest = (t) => { const c = t.comments?.nodes || []; return c[c.length - 1]?.createdAt || ""; };
+
+function threadsPane(pr) {
+  const key = prKey(pr);
+  const loading = detailState(key);
+  if (loading) return loading;
+  const all = [...(detailCache.get(key).data.reviewThreads?.nodes || [])].sort((a, b) => threadLatest(b).localeCompare(threadLatest(a)));
+  const open = all.filter((t) => !t.isResolved);
+  const resolved = all.filter((t) => t.isResolved);
+  if (!all.length) return `<div class="sb-empty">No review threads.</div>`;
+  const shown = showResolved.has(key);
+  return (open.length ? open.map(threadHtml).join("") : `<div class="sb-empty">No open threads.</div>`)
+    + (resolved.length ? `<div class="nc-actions"><button type="button" class="nc-quiet" data-show-resolved>${shown ? "Hide" : "Show"} ${resolved.length} resolved</button></div>`
+      + (shown ? resolved.map(threadHtml).join("") : "") : "");
+}
+
+function wideBody(pr) {
+  const d = detailCache.get(prKey(pr))?.data;
+  const counts = d ? {
+    conversation: (d.timelineItems?.nodes || []).filter((n) => n.bodyHTML).length,
+    threads: (d.reviewThreads?.nodes || []).filter((t) => !t.isResolved).length,
+  } : {};
+  const rail = Object.entries(SECTIONS).map(([id, label]) =>
+    `<button type="button" role="tab" aria-selected="${section === id}" data-section="${id}">${label}${counts[id] ? `<span class="sb-rail-n">${counts[id]}</span>` : ""}</button>`).join("");
+  const pane = section === "conversation" ? conversationPane(pr)
+    : section === "threads" ? threadsPane(pr)
+    : nextSection(pr) + autoApproveSection(pr) + sessionSection(pr);
+  return `<div class="sb-body"><nav class="sb-rail" role="tablist" aria-label="PR sections">${rail}</nav>
+    <div class="sb-main" role="tabpanel">${pane}</div></div>`;
+}
+
 export function renderSidebar() {
   const el = $("#sidebar");
   const pr = sidebarKey && findPr(sidebarKey);
@@ -532,7 +640,7 @@ export function renderSidebar() {
   }
   loadDetail(sidebarKey);
   markSeen(pr);
-  const html = sidebarHeader(pr) + nextSection(pr) + autoApproveSection(pr) + sessionSection(pr) + activitySection(pr);
+  const html = sidebarHeader(pr) + (wide ? wideBody(pr) : nextSection(pr) + autoApproveSection(pr) + sessionSection(pr) + activitySection(pr));
   if (html === lastSidebarHtml) return;
   // Re-rendering on every pushed update must not eat what you're typing.
   const active = document.activeElement;
@@ -581,6 +689,18 @@ $("#sidebar").addEventListener("click", async (e) => {
   const pr = key && findPr(key);
   let btn;
   if (t("[data-close]")) return closeSidebar();
+  if (t("[data-expand]")) { setWide(!wide); section = "next"; return renderSidebar(); }
+  if ((btn = t("[data-section]"))) {
+    section = btn.dataset.section;
+    if (!wide) setWide(true);
+    renderSidebar();
+    $("#sidebar").scrollTop = 0;
+    return;
+  }
+  if ((btn = t("[data-show-resolved]"))) {
+    if (showResolved.has(key)) showResolved.delete(key); else showResolved.add(key);
+    return renderSidebar();
+  }
   if ((btn = t("[data-continue]"))) {
     // Log it; the link itself opens the session (or the server runs the command).
     apiCall(`api/pr-action?key=${encodeURIComponent(key)}&action=continue`, {}).catch(() => {});

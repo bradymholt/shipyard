@@ -144,14 +144,20 @@ query($q: String!, $after: String) {
 # What the page's sidebar lists under Activity, read when it opens.
 TIMELINE_QUERY = """
 query($id: ID!) { node(id: $id) { ... on PullRequest {
-  timelineItems(last: 30, itemTypes: [PULL_REQUEST_COMMIT, PULL_REQUEST_REVIEW, REVIEW_REQUESTED_EVENT,
+  author { login } createdAt bodyHTML
+  reviewThreads(first: 50) { nodes {
+    id isResolved isOutdated path line
+    opener: comments(first: 1) { nodes { diffHunk } }
+    comments(first: 50) { nodes { databaseId url createdAt bodyHTML author { login } } }
+  } }
+  timelineItems(last: 50, itemTypes: [PULL_REQUEST_COMMIT, PULL_REQUEST_REVIEW, REVIEW_REQUESTED_EVENT,
       ISSUE_COMMENT, READY_FOR_REVIEW_EVENT, CONVERT_TO_DRAFT_EVENT, MERGED_EVENT,
       HEAD_REF_FORCE_PUSHED_EVENT, REVIEW_DISMISSED_EVENT]) { nodes {
     __typename
     ... on PullRequestCommit { commit { messageHeadline committedDate author { user { login } name } } }
-    ... on PullRequestReview { state submittedAt author { login } }
+    ... on PullRequestReview { state submittedAt url bodyHTML author { login } }
     ... on ReviewRequestedEvent { createdAt actor { login } requestedReviewer { ... on User { login } ... on Bot { login } ... on Team { name } } }
-    ... on IssueComment { createdAt author { login } }
+    ... on IssueComment { createdAt url bodyHTML author { login } }
     ... on ReadyForReviewEvent { createdAt actor { login } }
     ... on ConvertToDraftEvent { createdAt actor { login } }
     ... on MergedEvent { createdAt actor { login } }

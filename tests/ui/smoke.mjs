@@ -194,6 +194,25 @@ try {
   await page.waitForTimeout(400);  // let the slide-in finish
   if (shots) await page.screenshot({ path: `${shots}/sidebar-feedback.png` });
 
+  await sb.locator('.sb-state [data-section="threads"]').click();
+  await page.waitForSelector("#sidebar .th");
+  check(await page.evaluate(() => document.body.classList.contains("sidebar-wide")) && (await sb.boundingBox()).width > 700,
+    "an open-threads count expands the sidebar to its Threads section");
+  check(await sb.locator(".th").count() === 1 && (await sb.locator(".th").textContent()).includes("GitHub already retries")
+    && await sb.locator(".th-hunk .add").count() === 1, "Threads shows the open thread with its comment and diff");
+  await sb.locator("[data-show-resolved]").click();
+  check(await sb.locator(".th.resolved").count() === 1, "resolved threads show on request");
+  if (shots) await page.screenshot({ path: `${shots}/sidebar-threads.png` });
+  await sb.locator('.sb-rail [data-section="conversation"]').click();
+  const cv = await sb.locator(".cv").textContent();
+  check(cv.includes("Can this wait for the v2 cut?") && cv.includes("A couple of things.") && cv.includes("Retry failed deliveries"),
+    "Conversation shows comment and review text alongside the timeline");
+  check(await page.evaluate(() => !window.__xss && !document.querySelector("#sidebar .md [onerror]")), "comment HTML is sanitized");
+  if (shots) await page.screenshot({ path: `${shots}/sidebar-conversation.png` });
+  await sb.locator("[data-expand]").click();
+  check(await page.evaluate(() => !document.body.classList.contains("sidebar-wide")) && await sb.locator(".sb-activity").count() === 1,
+    "collapsing returns to the narrow sidebar");
+
   const respond = await sb.locator('a.btn-link:has-text("Address in")').getAttribute("href");
   check(respond?.startsWith("claude://code/new?folder=") && respond.includes(`q=${encodeURIComponent("Address the review feedback on https://github.com/o/r/pull/101 (branch me/webhook-retry)")}`),
     "Address opens a new session with the feedback prompt typed in");
