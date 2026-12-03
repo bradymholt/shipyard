@@ -132,7 +132,8 @@ class Snapshot(unittest.TestCase):
         self.assertEqual(page["comments"], {"totalCount": 4})
         self.assertEqual(page["recentComments"]["nodes"][0]["author"], {"login": "rev"})
         self.assertEqual(page["latestReviews"]["nodes"], [{"state": "APPROVED", "author": {"login": "rev"},
-                                                          "commit": {"oid": "aaa"}}])
+                                                          "commit": {"oid": "aaa"},
+                                                      "submittedAt": "2026-10-20T10:00:00Z", "hasBody": True}])
         self.assertEqual(page["reviewThreads"]["nodes"], [{"isResolved": False,
                                                           "opener": {"nodes": [{"author": {"login": VIEWER}}]},
                                                           "comments": {"nodes": [{"author": {"login": "me2"}, "createdAt": "T"}]}}])

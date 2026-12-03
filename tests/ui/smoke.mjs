@@ -264,6 +264,19 @@ try {
   await am.click();
   check(await am.evaluate((b) => b.classList.contains("off")), "turning auto-merge off shows at once too");
 
+  await page.locator('.card[data-key="o/r#104"] .card-meta').click();
+  await page.waitForSelector("#sidebar .cv-item");
+  check((await sb.locator(".cv-item").count()) === 1 && (await sb.locator(".cv-body").textContent()) === "Is this ready for review?",
+    "Conversation shows a colleague's comment and skips bots");
+  check((await sb.locator(".sb-empty").textContent()).includes("Nothing to do"), "a comment isn't a next step");
+  await sb.locator("[data-cv-reply]").click();
+  check(await sb.locator(".cv-item textarea").inputValue() === "@jm ", "Reply starts with an @mention");
+  await sb.locator(".cv-item textarea").fill("@jm Yes, go ahead");
+  await sb.locator('.cv-item button[data-pr-action="post_reply"]').click();
+  await page.waitForFunction(() => !document.querySelector("#sidebar .cv-item"));
+  check(true, "your reply answers the comment, so Conversation goes away");
+  await page.keyboard.press("Escape");
+
   await page.locator('.card[data-key="o/r#105"] .card-meta').click();
   await page.waitForSelector("#sidebar select[data-snooze]");
   await sb.locator("select[data-snooze]").selectOption("24");

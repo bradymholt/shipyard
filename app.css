@@ -445,6 +445,8 @@ dialog#welcome-dialog::backdrop { background: var(--scrim); }
 
 .comments { display: inline-flex; align-items: center; gap: 0.25rem; color: var(--fg-muted); font: 500 0.6875rem var(--sans); }
 .comments svg { fill: var(--fg-muted); }
+.comments.unread { position: relative; }
+.comments.unread::before { content: ""; position: absolute; top: -1px; left: 9px; width: 6px; height: 6px; border-radius: 50%; background: var(--teal); box-shadow: 0 0 0 1.5px var(--surface); }
 
 .wt-link { display: inline-flex; align-items: center; color: var(--fg-muted); }
 .wt-link svg { fill: currentColor; }
@@ -732,6 +734,19 @@ body.sidebar-open #sidebar { transform: none; visibility: visible; }
 .nc-inline { list-style: none; margin: 0.25rem 0; padding: 0; font-size: 0.75rem; }
 .nc-inline li { margin: 0.125rem 0; }
 .nc-inline code { font: 500 0.6875rem var(--mono); color: var(--teal); }
+.cv-item { border-left: 2px solid var(--border); padding: 0.125rem 0 0.125rem 0.625rem; margin-bottom: 0.625rem; font-size: 0.8125rem; }
+.cv-item.mine { opacity: .75; }
+.cv-meta { display: flex; align-items: center; gap: 0.375rem; font: 500 0.6875rem var(--sans); color: var(--fg-muted); }
+.cv-meta img { width: 16px; height: 16px; border-radius: 50%; }
+.cv-meta strong { color: var(--fg); font-weight: 600; }
+.cv-meta a { color: var(--fg-muted); }
+.cv-meta a:hover { color: var(--fg); text-decoration: underline; }
+.cv-body { margin-top: 0.25rem; white-space: pre-wrap; overflow-wrap: anywhere; line-height: 1.45; }
+.cv-body code { font: 500 0.75rem var(--mono); }
+.cv-item textarea { width: 100%; margin-top: 0.375rem; font: 400 0.75rem/1.45 var(--sans); color: var(--fg); background: var(--surface); border: 1px solid var(--border); border-radius: 0.375rem; padding: 0.375rem 0.5rem; resize: vertical; }
+.cv-item textarea:focus { outline: none; border-color: var(--teal); }
+.cv-item .nc-actions button { padding: 0.125rem 0.5rem; font-size: 0.6875rem; }
+.cv-more { border: none; background: none; padding: 0; font: 500 0.6875rem var(--sans); color: var(--teal); cursor: pointer; }
 .snooze-menu { display: inline-flex; gap: 0.25rem; align-items: center; }
 .snooze-menu select { padding: 0.1875rem 0.5rem; font-size: 0.75rem; }
 .sb-handled { font-size: 0.75rem; color: var(--fg-muted); border-left: 2px solid var(--green); padding: 0.125rem 0 0.125rem 0.5rem; margin-bottom: 0.375rem; }

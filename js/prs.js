@@ -237,12 +237,27 @@ export function markSeen(pr) {
 }
 
 // A PR of yours you've never opened counts as seen when you created it.
-export function isUnseen(pr) {
-  if (pr.mergedAt || !state.targetedLoaded) return false;
+function seenAt(pr) {
   const store = seenStore();
   const created = pr.author?.login === state.viewer ? new Date(pr.createdAt).getTime() + SEEN_AHEAD_MS : 0;
-  const at = store.prs[prKey(pr)] ? new Date(store.prs[prKey(pr)]).getTime() : Math.max(new Date(store.since).getTime(), created);
-  return new Date(pr.updatedAt).getTime() > at;
+  return store.prs[prKey(pr)] ? new Date(store.prs[prKey(pr)]).getTime() : Math.max(new Date(store.since).getTime(), created);
+}
+
+export function isUnseen(pr) {
+  if (pr.mergedAt || !state.targetedLoaded) return false;
+  return new Date(pr.updatedAt).getTime() > seenAt(pr);
+}
+
+export const fromOthers = (author) => !!author?.login && author.login !== state.viewer && author.__typename !== "Bot";
+
+// Someone else commented, or reviewed with a note, since you last opened the PR.
+export function hasUnreadComment(pr) {
+  if (pr.mergedAt || !state.targetedLoaded) return false;
+  const latest = [
+    ...(pr.recentComments?.nodes || []).filter((c) => fromOthers(c.author)).map((c) => c.createdAt),
+    ...(pr.latestReviews?.nodes || []).filter((r) => r.hasBody && fromOthers(r.author)).map((r) => r.submittedAt),
+  ].filter(Boolean).sort().at(-1);
+  return !!latest && new Date(latest).getTime() > seenAt(pr);
 }
 
 // A card whose PR changed in the server's latest push glows briefly, so a refresh shows what it brought.
