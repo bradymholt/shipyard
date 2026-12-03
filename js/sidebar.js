@@ -1,13 +1,13 @@
 // The PR sidebar: next steps, proposals, the pinned session, and activity.
 import { $, saveStoredSet, state, storedSet } from "./base.js";
-import { AGENT_ICONS, agoSpan, BACK_ICON, busy, CLOSE_ICON, DEFAULT_AGENT_ICON, esc, fmtCode, GITHUB_ICON, showError } from "./html.js";
+import { AGENT_ICONS, BACK_ICON, busy, CLOSE_ICON, DEFAULT_AGENT_ICON, esc, fmtCode, GITHUB_ICON, showError } from "./html.js";
 import { apiCall, apiGet, apiJson, apiPost, automationHeld, saveSetting, worktreeFor } from "./server.js";
 import { applyServerPrs, prKey } from "./data.js";
 import { agentName, serverPr, serverSteps, failingChecks, findPr, isReviewPr, markMerged, markSeen, markRequested, markReviewed, REVIEW_STATES, rollupState, stageOf } from "./prs.js";
 import { agentUrl, ciLook, openAgent, openCheckoutButton, openInApp, render } from "./board.js";
 
 // One component whose sections appear when the server is connected, like the
-// worktree icons: Header, Next, Auto-approve, Activity.
+// worktree icons: Header, Next, Auto-approve.
 export let sidebarKey = null;
 
 const drafts = new Map();       // unsent text (edited replies), by field id
@@ -536,36 +536,6 @@ function autoApproveSection(pr) {
     <div class="auto-why">${why}</div></div></div>`;
 }
 
-function timelineEntries(d) {
-  const out = [];
-  for (const n of d?.timelineItems?.nodes || []) {
-    const who = (x) => x?.login ? `@${x.login}` : "someone";
-    switch (n.__typename) {
-      case "PullRequestCommit": out.push({ at: n.commit.committedDate, text: `commit: ${n.commit.messageHeadline}` }); break;
-      case "PullRequestReview": out.push({ at: n.submittedAt, text: `${who(n.author)} ${{ APPROVED: "approved", CHANGES_REQUESTED: "requested changes", COMMENTED: "reviewed", DISMISSED: "review dismissed" }[n.state] || "reviewed"}` }); break;
-      case "ReviewRequestedEvent": out.push({ at: n.createdAt, text: `review requested from ${n.requestedReviewer?.login ? `@${n.requestedReviewer.login}` : n.requestedReviewer?.name || "a reviewer"}` }); break;
-      case "IssueComment": out.push({ at: n.createdAt, text: `${who(n.author)} commented` }); break;
-      case "ReadyForReviewEvent": out.push({ at: n.createdAt, text: "marked ready for review" }); break;
-      case "ConvertToDraftEvent": out.push({ at: n.createdAt, text: "converted to draft" }); break;
-      case "MergedEvent": out.push({ at: n.createdAt, text: `merged by ${who(n.actor)}` }); break;
-      case "HeadRefForcePushedEvent": out.push({ at: n.createdAt, text: "force-pushed" }); break;
-      case "ReviewDismissedEvent": out.push({ at: n.createdAt, text: "a review was dismissed" }); break;
-    }
-  }
-  return out;
-}
-
-function activitySection(pr) {
-  const key = prKey(pr);
-  const entries = [
-    ...timelineEntries(detailCache.get(key)?.data),
-    ...(serverPr(pr)?.activity || []).map((a) => ({ at: a.at, text: a.text, shipyard: true })),
-  ].filter((e) => e.at).sort((a, b) => new Date(b.at) - new Date(a.at)).slice(0, 25);
-  if (!entries.length) return "";
-  return `<div class="sb-section"><div class="sb-h">Activity</div><ul class="sb-activity">${entries.map((e) =>
-    `<li><span class="act-when">${agoSpan(e.at)}</span><span>${e.shipyard ? '<span class="act-shipyard">Shipyard</span> ' : ""}${esc(e.text)}</span></li>`).join("")}</ul></div>`;
-}
-
 export function renderSidebar() {
   const el = $("#sidebar");
   const pr = sidebarKey && findPr(sidebarKey);
@@ -576,7 +546,7 @@ export function renderSidebar() {
   }
   loadDetail(sidebarKey);
   markSeen(pr);
-  const html = sidebarHeader(pr) + nextSection(pr) + autoApproveSection(pr) + activitySection(pr);
+  const html = sidebarHeader(pr) + nextSection(pr) + autoApproveSection(pr);
   if (html === lastSidebarHtml) return;
   // Re-rendering on every pushed update must not eat what you're typing.
   const active = document.activeElement;

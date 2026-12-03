@@ -84,12 +84,7 @@ class DemoGitHub(FakeGitHub):
             d = self.drafts.get(variables["id"])
             return {"node": {
                 "pendingReviews": {"nodes": [{"id": d["id"], "body": d["body"], "author": {"login": "me"},
-                                              "comments": {"nodes": copy.deepcopy(d["comments"])}}] if d else []},
-                "timelineItems": {"nodes": [
-                {"__typename": "PullRequestCommit", "commit": {"messageHeadline": "Retry failed deliveries",
-                                                                "committedDate": ago(hours=5)}},
-                {"__typename": "PullRequestReview", "state": "CHANGES_REQUESTED", "submittedAt": ago(hours=2),
-                 "author": {"login": "rev"}}]}}}
+                                              "comments": {"nodes": copy.deepcopy(d["comments"])}}] if d else []}}}
         if "PullRequestAutoMerge(" in query:
             node = self.nodes[variables["id"]]
             on = "enablePullRequestAutoMerge" in query
