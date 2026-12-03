@@ -65,10 +65,8 @@ class Config(unittest.TestCase):
         self.assertIsNone(validate_config({"agent": None})["agent"])
 
     def test_each_kind_of_session_brings_its_own_defaults(self):
-        self.assertIn("{prompt}", validate_config({})["agent"]["prompt_url"])
         codex = validate_config({"agent": {"sessions": "codex"}})["agent"]
-        self.assertEqual((codex["name"], codex["mode"], codex["prompt_url"], codex["command"][-2:]),
-                         ("Codex", "command", None, ["{path}", "{session}"]))
+        self.assertEqual((codex["name"], codex["mode"], codex["command"][-2:]), ("Codex", "command", ["{path}", "{session}"]))
         self.assertEqual(validate_config({"agent": {"sessions": "codex", "name": "Mine"}})["agent"]["name"], "Mine")
         cursor = validate_config({"launcher": {"app": "cursor"}})["launcher"]
         self.assertEqual((cursor["name"], cursor["url"], cursor["command"]), ("Cursor", "cursor://file/{path}", ["cursor", "{path}"]))
@@ -77,8 +75,8 @@ class Config(unittest.TestCase):
             validate_config({"launcher": {"app": "notepad"}})
         fields = {tuple(f["path"]): f for f in settings.fields({"agent": {"sessions": "codex"}})}
         self.assertEqual((fields[("agent", "name")]["value"], fields[("agent", "name")]["set"]), ("Codex", False))
-        with self.assertRaises(ValueError):
-            validate_config({"agent": {"prompt_url": "claude://code/new"}})
+        self.assertNotIn("prompt_url", validate_config({"agent": {"prompt_url": "claude://code/new"}})["agent"],
+                         "a config from before the setting was retired still loads")
 
 
 

@@ -139,13 +139,12 @@ When a checkout has a recent coding-agent session, a second icon next to the ope
     "sessions": "claude-code",
     "mode": "url",
     "url": "claude://resume?session={session}",
-    "command": ["open", "claude://resume?session={session}"],
-    "prompt_url": "claude://code/new?folder={path}&q={prompt}"
+    "command": ["open", "claude://resume?session={session}"]
   }
 }
 ```
 
-`sessions` picks where to look for transcripts: `claude-code` reads `~/.claude/projects/`, and `codex` reads `~/.codex/sessions/`. Each brings its own defaults for the other settings, so `"agent": {"sessions": "codex"}` alone is enough: Codex has no resume URL, so its default runs a command that opens Terminal in the checkout and runs `codex resume` there (macOS). The server matches sessions to checkouts by working directory and uses the most recently written one. `mode` works as it does for the launcher; `{session}` is the session id and `{path}` the checkout path. `prompt_url` opens a new session with `{prompt}` typed in, for the **Address** and **Resolve** buttons; it is `null` for Codex, where those buttons resume the session instead. Set `"agent": null` to hide the icon.
+`sessions` picks where to look for transcripts: `claude-code` reads `~/.claude/projects/`, and `codex` reads `~/.codex/sessions/`. Each brings its own defaults for the other settings, so `"agent": {"sessions": "codex"}` alone is enough: Codex has no resume URL, so its default runs a command that opens Terminal in the checkout and runs `codex resume` there (macOS). The server matches sessions to checkouts by working directory and uses the most recently written one. `mode` works as it does for the launcher; `{session}` is the session id and `{path}` the checkout path. The **Address** and **Resolve** buttons open the same session, with the rule's prompt copied to paste in. Set `"agent": null` to hide the icon.
 
 ### Next actions and the sidebar
 

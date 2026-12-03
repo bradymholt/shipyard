@@ -137,9 +137,6 @@ FIELDS = [
            choices=[[k, AGENT_NAMES.get(k, k)] for k in ADAPTERS], parent=("agent",),
            help="Where Shipyard finds your sessions, and which CLI runs passes. Fills in everything under Advanced."),
     *_open_fields("agent", "{session}"),
-    _field("agent", ("agent", "prompt_url"), "optional", "New session URL",
-           lambda cfg: _agent(cfg)["prompt_url"] or "", parent=("agent",), to_raw=lambda v: v or None, group="advanced",
-           help="Opens a new session with {prompt} typed in, for the Address button. Empty for none."),
     _field("agent", ("agent", "name"), "text", "Agent name", lambda cfg: _agent(cfg)["name"], parent=("agent",),
            group="advanced", help="What buttons call it."),
 
