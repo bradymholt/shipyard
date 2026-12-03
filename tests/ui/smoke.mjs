@@ -275,7 +275,7 @@ try {
   await page.locator('.card[data-key="o/r#104"] .card-meta').click();
   await page.waitForSelector("#sidebar .cv-item");
   check((await sb.locator(".cv-item").count()) === 1 && (await sb.locator(".cv-body").textContent()) === "Is this ready for review?",
-    "Conversation shows a colleague's comment and skips bots");
+    "Conversation shows a colleague's comment without its hidden HTML comment, and skips bots and bot-named accounts");
   check((await sb.locator(".sb-empty").textContent()).includes("Nothing to do"), "a comment isn't a next step");
   await sb.locator("[data-cv-reply]").click();
   check(await sb.locator(".cv-item textarea").inputValue() === "@jm ", "Reply starts with an @mention");
