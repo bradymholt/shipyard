@@ -231,6 +231,20 @@ try {
 
   await page.keyboard.press("Escape");  // the open sidebar covers the Ready lane
   await page.locator('.card[data-key="o/r#103"] .next-row').click();
+  let refuseMerge;
+  const mergeRefused = new Promise((resolve) => { refuseMerge = resolve; });
+  await page.route("**/api/pr-action?*action=merge*", async (route) => {
+    await mergeRefused;
+    await route.fulfill({ status: 502, json: { error: "Base branch was modified." } });
+  });
+  await sb.locator('button.nc-run[data-pr-action="merge"]').click();
+  check(await page.locator('.card.merged[data-key="o/r#103"]').count() === 1, "Merge moves the card to Recently merged before GitHub answers");
+  refuseMerge();
+  await page.waitForSelector("#error-dialog[open]", { timeout: 5000 }).catch(() => {});
+  check(await page.locator('.card.merged[data-key="o/r#103"]').count() === 0 && await page.locator('.card[data-key="o/r#103"]').count() === 1,
+    "a merge GitHub refused puts the card back");
+  await page.locator("#error-action").click();
+  await page.unroute("**/api/pr-action?*action=merge*");
   await sb.locator('button.nc-run[data-pr-action="merge"]').click();
   await page.waitForSelector('.card.merged[data-key="o/r#103"]', { timeout: 2000 });
   check(await page.locator('.card[data-key="o/r#103"]:not(.merged)').count() === 0, "Merge moves the card to Recently merged right away");

@@ -750,6 +750,7 @@ $("#sidebar").addEventListener("click", async (e) => {
       if (action === "rerequest_review") markRequested(pr, payload.reviewers || card?.payload?.reviewers);
       if (reviewState) markReviewed(pr, reviewState);
       if (action === "mark_ready") pr.isDraft = false;
+      if (action === "merge") markMerged(pr);
       if (action === "enable_auto_merge") pr.autoMergeRequest = { enabledAt: new Date().toISOString() };
       if (card) cp.cards = cards.filter((c) => c !== card);
     };
@@ -780,7 +781,7 @@ $("#sidebar").addEventListener("click", async (e) => {
       if (data?.warning) showError(data.warning, "Not merged");
       if (field) drafts.delete(field);
       if (!finishing) show();
-      if ((action === "merge" || data?.merged === "merged") && pr) markMerged(pr);
+      if (data?.merged === "merged" && pr) markMerged(pr);
       if (data?.merged === "auto_merge" && pr) pr.autoMergeRequest = { enabledAt: new Date().toISOString() };
       if (action === "edit_draft_comment" || action === "delete_draft_comment" || action === "submit_draft_review") updateDraft(key, action, payload);
       if (action === "submit_draft_review") {
