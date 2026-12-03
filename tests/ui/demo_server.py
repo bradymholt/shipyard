@@ -35,15 +35,6 @@ class DemoGitHub(FakeGitHub):
     def __init__(self):
         super().__init__()
         self.merged = {"author:@me": [], "reviewed-by:@me": []}
-        self.resolved = {"T2"}
-        self.reacted = set()
-        self.pr_files = [{"filename": "webhooks.py", "status": "modified",
-                          "patch": "@@ -10,2 +10,3 @@\n def send(event):\n-    retries = 3\n+    retries = 5\n+    backoff = 2"},
-                         {"filename": "logo.png", "status": "added"}]
-        self.pending = {"id": "PRR1", "body": "Close; two small things.", "author": {"login": "me"}, "comments": {"nodes": [
-            {"id": "PRC1", "body": "Name this `MAX_RETRIES`.", "path": "webhooks.py", "line": 12, "outdated": False,
-             "diffHunk": "@@ -10,2 +10,3 @@\n def send(event):\n+    retries = 5"},
-            {"id": "PRC2", "body": "nit: trailing space", "path": "webhooks.py", "line": 14, "outdated": False, "diffHunk": ""}]}}
 
     def graphql(self, query, variables=None):
         q = (variables or {}).get("q", "")
@@ -68,61 +59,12 @@ class DemoGitHub(FakeGitHub):
         if "is:merged" in q:
             nodes = self.merged["reviewed-by:@me" if "reviewed-by:@me" in q else "author:@me"]
             return {"search": {"pageInfo": {"hasNextPage": False, "endCursor": None}, "nodes": copy.deepcopy(nodes)}}
-        if "resolveReviewThread" in query:
-            (self.resolved.discard if "unresolve" in query else self.resolved.add)(variables["id"])
-            return {}
-        if "Reaction(" in query:
-            (self.reacted.discard if "removeReaction" in query else self.reacted.add)(variables["id"])
-            return {}
-        if "addPullRequestReview(" in query:
-            self.pending = self.pending or {"id": "PRR2", "body": "", "author": {"login": "me"}, "comments": {"nodes": []}}
-            return {"addPullRequestReview": {"pullRequestReview": {"id": self.pending["id"]}}}
-        if "addPullRequestReviewThread" in query:
-            nodes = self.pending["comments"]["nodes"]
-            nodes.append({"id": f"PRC{len(nodes) + 10}", "body": variables["body"], "path": variables["path"],
-                          "line": variables["line"], "outdated": False, "diffHunk": ""})
-            return {}
-        if "updatePullRequestReviewComment" in query:
-            for c in self.pending["comments"]["nodes"]:
-                if c["id"] == variables["id"]:
-                    c["body"] = variables["body"]
-            return {}
-        if "deletePullRequestReviewComment" in query:
-            self.pending["comments"]["nodes"] = [c for c in self.pending["comments"]["nodes"] if c["id"] != variables["id"]]
-            return {}
-        if "submitPullRequestReview" in query or "deletePullRequestReview(" in query:
-            self.pending = None
-            return {}
         if "node(id:" in query:
-            return {"node": {
-                "pendingReviews": {"nodes": [copy.deepcopy(self.pending)] if self.pending else []},
-                "author": {"login": "me"}, "createdAt": ago(hours=6), "bodyHTML": "<p>Retries webhook sends.</p>",
-                "reviewThreads": {"nodes": [
-                    {"id": "T1", "isResolved": "T1" in self.resolved, "isOutdated": False, "path": "webhooks.py", "line": 12, "diffSide": "RIGHT",
-                     "opener": {"nodes": [{"diffHunk": "@@ -10,2 +10,3 @@\n def send(event):\n-    retries = 3\n+    retries = 5"}]},
-                     "comments": {"nodes": [{"databaseId": 501, "url": "https://github.com/o/r/pull/101#discussion_r501",
-                                             "createdAt": ago(hours=2), "author": {"login": "rev"},
-                                             "bodyHTML": "<p>Why retry 5 times? GitHub already retries.</p>"},
-                                            {"databaseId": 503, "url": "https://github.com/o/r/pull/101#discussion_r503",
-                                             "createdAt": ago(hours=1), "author": {"login": "rev"},
-                                             "body": "Or keep it at 3:\n```suggestion\n    retries = 3\n```",
-                                             "bodyHTML": "<p>Or keep it at 3:</p><pre><code>    retries = 3</code></pre>"}]}},
-                    {"id": "T2", "isResolved": "T2" in self.resolved, "isOutdated": True, "path": "webhooks.py", "line": 3,
-                     "opener": {"nodes": [{"diffHunk": "@@ -1 +1 @@\n+import time"}]},
-                     "comments": {"nodes": [{"databaseId": 502, "url": "https://github.com/o/r/pull/101#discussion_r502",
-                                             "createdAt": ago(hours=3), "author": {"login": "rev"},
-                                             "bodyHTML": "<p>Unused import.</p>"}]}}]},
-                "timelineItems": {"nodes": [
-                    {"__typename": "PullRequestCommit", "commit": {"messageHeadline": "Retry failed deliveries",
-                                                                    "committedDate": ago(hours=5)}},
-                    {"__typename": "IssueComment", "id": "IC9", "createdAt": ago(hours=4), "author": {"login": "ana"},
-                     "reactionGroups": [{"content": "THUMBS_UP", "viewerHasReacted": "IC9" in self.reacted,
-                                         "reactors": {"totalCount": 1 + ("IC9" in self.reacted)}}],
-                     "url": "https://github.com/o/r/pull/101#issuecomment-9",
-                     "bodyHTML": "<p>Can this wait for the <code>v2</code> cut?</p><img src=x onerror=\"window.__xss=1\">"},
-                    {"__typename": "PullRequestReview", "state": "CHANGES_REQUESTED", "submittedAt": ago(hours=2),
-                     "url": "https://github.com/o/r/pull/101#pullrequestreview-1", "author": {"login": "rev"},
-                     "bodyHTML": "<p>A couple of things.</p>"}]}}}
+            return {"node": {"timelineItems": {"nodes": [
+                {"__typename": "PullRequestCommit", "commit": {"messageHeadline": "Retry failed deliveries",
+                                                                "committedDate": ago(hours=5)}},
+                {"__typename": "PullRequestReview", "state": "CHANGES_REQUESTED", "submittedAt": ago(hours=2),
+                 "author": {"login": "rev"}}]}}}
         if "mergePullRequest" in query:
             node = self.nodes[variables["id"]]
             node.update(state="MERGED", mergedAt=ago(minutes=0))

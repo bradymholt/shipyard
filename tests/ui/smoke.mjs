@@ -194,70 +194,6 @@ try {
   await page.waitForTimeout(400);  // let the slide-in finish
   if (shots) await page.screenshot({ path: `${shots}/sidebar-feedback.png` });
 
-  await sb.locator('.sb-state [data-section="threads"]').click();
-  await page.waitForSelector("#sidebar .th");
-  check(await page.evaluate(() => document.body.classList.contains("sidebar-wide")) && (await sb.boundingBox()).width > 700,
-    "an open-threads count expands the sidebar to its Threads section");
-  check(await sb.locator(".th").count() === 1 && (await sb.locator(".th").textContent()).includes("GitHub already retries")
-    && await sb.locator(".th-hunk .add").count() === 1, "Threads shows the open thread with its comment and diff");
-  check(await sb.locator('.th [data-pr-action="apply_suggestion"][data-suggestion="    retries = 3"]').count() === 2,
-    "a suggested change on your PR offers Apply and Apply and resolve");
-  await sb.locator("[data-show-resolved]").click();
-  check(await sb.locator(".th.resolved").count() === 1, "resolved threads show on request");
-  if (shots) await page.screenshot({ path: `${shots}/sidebar-threads.png` });
-  await sb.locator('.sb-rail [data-section="conversation"]').click();
-  const cv = await sb.locator(".cv").textContent();
-  check(cv.includes("Can this wait for the v2 cut?") && cv.includes("A couple of things.") && cv.includes("Retry failed deliveries"),
-    "Conversation shows comment and review text alongside the timeline");
-  check(await page.evaluate(() => !window.__xss && !document.querySelector("#sidebar .md [onerror]")), "comment HTML is sanitized");
-  if (shots) await page.screenshot({ path: `${shots}/sidebar-conversation.png` });
-  await sb.locator('.cv-react[data-subject="IC9"]').click();
-  await page.waitForSelector('#sidebar .cv-react.on[data-subject="IC9"]', { timeout: 5000 }).catch(() => {});
-  check((await sb.locator('.cv-react.on[data-subject="IC9"]').textContent())?.includes("2"), "a reaction posts and the count updates");
-  await sb.locator('.sb-rail [data-section="threads"]').click();
-  await sb.locator('.th [data-pr-action="resolve_thread"]:not([data-unresolve])').click();
-  await page.waitForFunction(() => !document.querySelector('#sidebar .th:not(.resolved)'), null, { timeout: 5000 }).catch(() => {});
-  check(await sb.locator(".th:not(.resolved)").count() === 0 && (await sb.locator(".sb-main").textContent()).includes("No open threads"),
-    "Resolve resolves the thread and the list updates");
-  await sb.locator('[data-pr-action="resolve_thread"][data-unresolve]').first().click();
-  await page.waitForSelector("#sidebar .th:not(.resolved) textarea", { timeout: 5000 }).catch(() => {});
-  check(await sb.locator(".th:not(.resolved) textarea").count() === 1, "Reopen brings the thread back with its reply box");
-  await sb.locator('.sb-rail [data-section="draft"]').click();
-  await page.waitForSelector('#sidebar [data-pr-action="submit_draft_review"]');
-  check(await sb.locator(".th textarea").count() === 3, "My draft review shows each pending comment and the summary, editable");
-  if (shots) await page.screenshot({ path: `${shots}/sidebar-draft.png` });
-  await sb.locator('textarea[data-field="dr-PRC1"]').fill("Call this `MAX_RETRIES`.");
-  await sb.locator('[data-pr-action="edit_draft_comment"][data-comment-id="PRC1"]').click();
-  await page.waitForTimeout(600);
-  check(await sb.locator('textarea[data-field="dr-PRC1"]').inputValue() === "Call this `MAX_RETRIES`.", "Save keeps the edited comment");
-  const del = sb.locator('[data-pr-action="delete_draft_comment"][data-comment-id="PRC2"]');
-  await del.click();
-  check(await sb.locator('textarea[data-field="dr-PRC2"]').count() === 1 && (await del.textContent()).includes("Delete this comment?"),
-    "Delete asks once more before deleting");
-  await del.click();
-  await page.waitForFunction(() => !document.querySelector('#sidebar textarea[data-field="dr-PRC2"]'), null, { timeout: 5000 }).catch(() => {});
-  check(await sb.locator('textarea[data-field="dr-PRC2"]').count() === 0, "a confirmed Delete removes the comment");
-  await sb.locator("[data-start-pick]").click();
-  await sb.locator("select[data-pick-file]").waitFor();
-  check(await sb.locator("select[data-pick-file] option").count() === 2, "the line picker lists changed files that have a diff");
-  await sb.locator("select[data-pick-file]").selectOption("webhooks.py");
-  await sb.locator('[data-pick-line="RIGHT:12"]').click();
-  await sb.locator(".dr-form textarea").fill("Is 2 seconds enough?");
-  if (shots) await page.screenshot({ path: `${shots}/sidebar-line-comment.png` });
-  await sb.locator('[data-pr-action="add_draft_comment"][data-line="12"][data-side="RIGHT"]').click();
-  await page.waitForFunction(() => [...document.querySelectorAll('#sidebar textarea[data-field^="dr-"]')].some((t) => t.value === "Is 2 seconds enough?"),
-    null, { timeout: 5000 }).catch(() => {});
-  check(await sb.locator('textarea[data-field^="dr-"]').evaluateAll((ts) => ts.some((t) => t.value === "Is 2 seconds enough?"))
-    && await sb.locator(".dr-form").count() === 0, "picking a line and adding a comment puts it in the draft review");
-  await sb.locator('select[data-field="drs-PRR1-event"]').selectOption("REQUEST_CHANGES");
-  await sb.locator('[data-pr-action="submit_draft_review"]').click();
-  await page.waitForFunction(() => !document.querySelector('#sidebar .sb-rail [data-section="draft"]'), null, { timeout: 5000 }).catch(() => {});
-  check(await sb.locator('.sb-rail [data-section="draft"]').count() === 0 && await sb.locator('.sb-rail [aria-selected="true"]').textContent() === "Next",
-    "submitting the draft review returns to Next and drops the section");
-  await sb.locator("[data-expand]").click();
-  check(await page.evaluate(() => !document.body.classList.contains("sidebar-wide")) && await sb.locator(".sb-activity").count() === 1,
-    "collapsing returns to the narrow sidebar");
-
   const respond = await sb.locator('a.btn-link:has-text("Address in")').getAttribute("href");
   check(respond?.startsWith("claude://code/new?folder=") && respond.includes(`q=${encodeURIComponent("Address the review feedback on https://github.com/o/r/pull/101 (branch me/webhook-retry)")}`),
     "Address opens a new session with the feedback prompt typed in");
@@ -285,18 +221,11 @@ try {
   check((await sb.locator(".next-card pre").textContent()).includes("registry=https://mirror.example/"), "diff shows first");
   check((await sb.locator(".next-card .primary").allTextContents()).join() === "Re-run failed jobs", "a shown fix stays a plain button");
   check(await sb.locator('button.nc-run[data-action="apply_fix"]').count() === 1, "then Apply fix and push appears");
-  check(await sb.locator('.next-card button[data-section="checks"]:has-text("View log")').count() === 1, "CI card offers the failing log");
+  check(await sb.locator('a.btn-link:has-text("View log")').count() === 1, "CI card links the failing log");
   check(await sb.locator('.nc-suggest:has([data-suggest-on="rerun_checks"])').count() === 1, "a proposed re-run suggests turning automatic re-runs on");
   if (shots) await page.screenshot({ path: `${shots}/sidebar-suggest.png` });
   await sb.locator('[data-suggest-dismiss="rerun_checks"]').click();
   check(await sb.locator(".nc-suggest").count() === 0, "dismissing the suggestion hides it");
-  await sb.locator('.next-card button[data-section="checks"]').click();
-  await page.waitForSelector("#sidebar .ci-log", { timeout: 5000 }).catch(() => {});
-  const log = await sb.locator(".ci-log").textContent().catch(() => "");
-  check(log.includes("ETIMEDOUT") && (await sb.locator(".sb-main .th-tag").textContent()).includes("main"),
-    "View log opens Checks with the failing log's end and notes it also fails on the base");
-  if (shots) await page.screenshot({ path: `${shots}/sidebar-checks.png` });
-  await sb.locator("[data-expand]").click();
 
   await page.keyboard.press("Escape");  // the open sidebar covers the Ready lane
   await page.locator('.card[data-key="o/r#103"] .next-row').click();

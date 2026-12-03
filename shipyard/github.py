@@ -1,7 +1,6 @@
 """A small GitHub client for the server, which makes every GitHub call for the page.
 The token comes from `gh auth token` and never reaches the browser."""
 import json
-import re
 import shutil
 import subprocess
 import time
@@ -97,16 +96,3 @@ class GitHub:
         except GitHubError:
             return ""
         return "\n".join(text.splitlines()[-lines:])
-
-
-STAMP = re.compile(r"^\ufeff?\d{4}-\d\d-\d\dT[\d:.]+Z ")
-
-
-def log_excerpt(text, lines=40):
-    """The part of a job log worth reading: up to its last ##[error], without timestamps or
-    group markers, since the cleanup steps after a failure bury it."""
-    out = [STAMP.sub("", line) for line in (text or "").splitlines()]
-    out = [line for line in out if not line.startswith(("##[group]", "##[endgroup]"))]
-    errors = [i for i, line in enumerate(out) if line.startswith("##[error]")]
-    end = errors[-1] + 1 if errors else len(out)
-    return "\n".join(out[max(0, end - lines):end])

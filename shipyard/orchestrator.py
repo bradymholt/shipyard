@@ -16,7 +16,7 @@ from . import actions, passes, rules, worktrees
 from .agents import AgentError, adapter_for, process_cwds, read_text
 from .config import CONFIDENCE, CONFIG_PATH, HARD_LOCKED, config_mtime, page_config, read_config, read_raw, view_key
 from .events import derive
-from .github import GitHub, GitHubError, log_excerpt
+from .github import GitHub, GitHubError
 from .poll import INSIGHTS_ROW_VERSION, INSIGHTS_SETTLED_DAYS, INSIGHTS_WEEKS, MERGED_SEARCHES, Poller
 from .settings import MISSING, SECTIONS, fields as setting_fields, save as save_setting_file
 from .state import State, iso, now_iso
@@ -1136,27 +1136,6 @@ class Orchestrator:
     def timeline(self, node_id):
         return {"ok": True, "node": self.poller.timeline(node_id)}
 
-    def check_logs(self, key):
-        """The end of each failing job's log, for the page's Checks section."""
-        snap = self.snapshot_or_error(key)
-        out = []
-        for c in (snap.get("failing") or [])[:5]:
-            tail = self.github.job_log_tail(snap["repo"], c["job_id"], lines=400) if c.get("job_id") else ""
-            out.append({"name": c.get("name"), "workflow": c.get("workflow"), "url": c.get("url"),
-                        "log": log_excerpt(tail)})
-        return {"ok": True, "head": snap.get("head"), "checks": out}
-
-    def pr_files(self, key):
-        """The PR's changed files and their patches, for picking a line to comment on."""
-        snap = self.snapshot_or_error(key)
-        files = []
-        for page in range(1, 4):
-            batch = self.github.rest("GET", f"/repos/{snap['repo']}/pulls/{snap['number']}/files?per_page=100&page={page}") or []
-            files += [{"path": f.get("filename"), "status": f.get("status"), "patch": f.get("patch")} for f in batch]
-            if len(batch) < 100:
-                break
-        return {"ok": True, "head": snap.get("head"), "files": files}
-
     def views(self):
         """Your views from the config file, and the one showing: "" is everything you're
         involved in, which needs no view at all."""
@@ -1226,7 +1205,7 @@ class Orchestrator:
 
     def record_review(self, snap, action, payload):
         """Save a review you just submitted, so the card doesn't fall back to "Review" until the poll sees it."""
-        if action in ("submit_review", "submit_draft_review"):
+        if action == "submit_review":
             state = REVIEW_STATES.get(payload.get("event"), "COMMENTED")
         else:
             state = {"approve": "APPROVED", "comment_unresolved": "COMMENTED"}.get(action)
