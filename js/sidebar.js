@@ -34,6 +34,14 @@ const ACTION_LABELS = {
   rerequest_review: "Re-request review",
 };
 
+// The sidebar closes on the click; typed text stays in drafts until success, so Reopen restores it.
+const FINISHING = {
+  approve: "approve", submit_review: "submit the review", submit_draft_review: "submit the review",
+  comment_unresolved: "post the comment", merge: "merge", enable_auto_merge: "turn on auto-merge",
+  rerequest_review: "re-request review", nudge: "post the nudge",
+};
+const inFlight = new Set();
+
 // Actions that put words in front of someone show the full text, editable, before they post.
 const TEXT_ACTIONS = new Set(["post_reply", "comment_unresolved", "submit_review", "nudge", "approve", "edit_draft_comment",
   "submit_draft_review"]);
@@ -732,7 +740,15 @@ $("#sidebar").addEventListener("click", async (e) => {
     if (action === "approve" && field) payload.merge = !!$(`#sidebar [data-merge-on-approve="${field}"]`)?.checked;
     if (btn.dataset.reviewers) payload.reviewers = btn.dataset.reviewers.split(",");
     if (btn.dataset.method) payload.method = btn.dataset.method;
-    return busy(btn, async () => {
+    const finishing = FINISHING[action] && key;
+    if (finishing) {
+      if (inFlight.has(key)) return;
+      inFlight.add(key);
+      closeSidebar();
+    }
+    const title = finishing ? `Couldn't ${FINISHING[action]} on ${key}` : undefined;
+    const reopen = finishing ? { label: "Reopen", run: () => openSidebar(key) } : null;
+    return busy(finishing ? null : btn, async () => {
       const data = btn.dataset.prAction
         ? await apiCall(`api/pr-action?key=${encodeURIComponent(key)}&action=${encodeURIComponent(action)}${btn.dataset.doneCard ? `&card=${encodeURIComponent(btn.dataset.doneCard)}` : ""}`, { payload })
         : await apiCall(`api/card-action?card=${btn.dataset.card}&index=${btn.dataset.index}`, { payload });
@@ -756,9 +772,8 @@ $("#sidebar").addEventListener("click", async (e) => {
         drafts.delete(`${field}-event`);
         if (pr?.pendingReviews) pr.pendingReviews.nodes = pr.pendingReviews.nodes.filter((r) => r.author?.login !== state.viewer);
       }
-      if (merged || action === "submit_draft_review") closeSidebar();
-      else render();
-    });
+      render();
+    }, title, reopen).finally(() => inFlight.delete(key));
   }
 });
 

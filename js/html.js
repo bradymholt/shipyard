@@ -67,21 +67,25 @@ export function labelColors(hex) {
   return `color: ${luma > 160 ? "var(--on-light)" : "var(--on-dark)"}; background: #${hex}`;
 }
 
-export async function busy(btn, fn, title = "Couldn't do that") {
+export async function busy(btn, fn, title = "Couldn't do that", action = null) {
   const original = btn ? btn.innerHTML : "";
   if (btn) { btn.disabled = true; btn.textContent = "…"; }
   try {
     await fn();
   } catch (err) {
-    showError(err.message, title);
+    showError(err.message, title, action);
   } finally {
     if (btn && btn.isConnected) { btn.disabled = false; btn.innerHTML = original; }
   }
 }
 
-export function showError(message, title = "Can't open") {
+export function showError(message, title = "Can't open", action = null) {
   $("#error-title").textContent = title;
   $("#error-message").textContent = message;
+  const btn = $("#error-action");
+  btn.hidden = !action;
+  btn.textContent = action?.label || "";
+  btn.onclick = action && (() => { $("#error-dialog").close(); action.run(); });
   $("#error-dialog").showModal();
 }
 

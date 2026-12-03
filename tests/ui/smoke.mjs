@@ -208,7 +208,8 @@ try {
   const posted = await page.evaluate(() => window.__dashboard.state.serverState.prs["o/r#101"].activity.map((a) => a.text));
   check(posted.includes("posted a reply on a review thread"), "Post reply goes through the server and the card closes");
   await sb.locator('button.nc-run[data-pr-action="rerequest_review"]').click();
-  await page.waitForFunction(() => !document.querySelector('#sidebar [data-pr-action="rerequest_review"]'), null, { timeout: 2000 });
+  check(!(await page.evaluate(() => document.body.classList.contains("sidebar-open"))), "Re-request review closes the sidebar on the click");
+  await page.locator(".lane").nth(1).locator('.card[data-key="o/r#101"]').waitFor({ timeout: 2000 }).catch(() => {});
   check(await page.locator(".lane").nth(1).locator('.card[data-key="o/r#101"]').count() === 1, "Re-request review moves the card to Waiting right away");
   check(await page.waitForSelector('.card.changed[data-key="o/r#101"]', { timeout: 3000 }).then(() => true, () => false),
     "a card that changed in a refresh is highlighted");
@@ -309,6 +310,17 @@ try {
     && await sb.locator('textarea[data-field^="dc-"]').count() === 0
     && await sb.locator('a.btn-link:has-text("Finish review on GitHub")').count() === 0,
     "the re-review card shows its drafted comment to edit and submit here");
+  await sb.locator('textarea[data-field="ds-PRR2"]').fill("Empty exports still crash.");
+  await page.route("**/api/pr-action?*", (route) => route.fulfill({ status: 502, json: { error: "GitHub is down." } }));
+  await sb.locator('[data-pr-action="submit_draft_review"]').click();
+  check(!(await page.evaluate(() => document.body.classList.contains("sidebar-open"))), "Submit review closes the sidebar without waiting on GitHub");
+  await page.waitForSelector("#error-dialog[open]", { timeout: 5000 }).catch(() => {});
+  check((await page.locator("#error-title").textContent()).includes("Couldn't submit the review on o/r#202"), "a failed submit says which PR it was");
+  await page.locator("#error-action").click();
+  await page.waitForSelector('#sidebar textarea[data-field="ds-PRR2"]', { timeout: 5000 }).catch(() => {});
+  check(await sb.locator('textarea[data-field="ds-PRR2"]').inputValue().catch(() => "") === "Empty exports still crash.",
+    "Reopen brings back the card with what you typed");
+  await page.unroute("**/api/pr-action?*");
   await sb.locator('[data-pr-action="submit_draft_review"]').click();
   await page.waitForFunction(() => !document.body.classList.contains("sidebar-open"), null, { timeout: 5000 }).catch(() => {});
   check(!(await page.evaluate(() => document.body.classList.contains("sidebar-open"))), "Submit review sends the re-review and closes the sidebar");
