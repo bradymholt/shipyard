@@ -466,8 +466,8 @@ function derivedCardHtml(pr, chip) {
     const verb = chip.approval ? "approved with comments"
       : pr.reviewDecision === "CHANGES_REQUESTED" ? "requested changes" : "left review comments";
     body = `${chip.reviewers.join(", ")} ${verb}${open ? ` · ${open} open thread${open === 1 ? "" : "s"}` : ""}.`;
-    actionsHtml = (chip.approval ? afterApprovalButton(pr) : "") + promptButton(pr, "address_feedback", "Address", chip.approval ? "" : "primary") + (chip.approval
-      ? `<a class="btn-link" href="${esc(pr.url)}" target="_blank" rel="noopener">View on GitHub</a>` : rerequest);
+    actionsHtml = (chip.approval ? afterApprovalButton(pr) : "") + promptButton(pr, "address_feedback", "Address", chip.approval ? "" : "primary")
+      + (chip.approval ? "" : rerequest);
   } else if (chip.kind === "resolve_conflicts") {
     body = `This branch conflicts with ${pr.baseRefName || "its base"}, so it can't merge until they're resolved.`;
     actionsHtml = `<button type="button" class="nc-run primary" data-run-pass="conflicts">Fix conflicts</button>` + promptButton(pr, "resolve_conflicts", "Resolve");
@@ -535,11 +535,18 @@ function nextSection(pr) {
 const REVIEW_VERBS = { APPROVED: "approved", CHANGES_REQUESTED: "requested changes", COMMENTED: "reviewed" };
 const LONG_COMMENT = 600;
 
-// What people said on the PR outside code threads: comments, and reviews that came with a note.
+// What people said on the PR: comments, reviews that came with a note, and each open code thread
+// as its latest comment from someone else, answered once your reply is the thread's last word.
 function conversation(data) {
   const comments = (data.conversation?.nodes || []).map((c) => ({ ...c, at: c.createdAt }));
   const reviews = (data.reviews?.nodes || []).filter((r) => r.body?.trim()).map((r) => ({ ...r, at: r.submittedAt, verb: REVIEW_VERBS[r.state] }));
-  return [...comments, ...reviews].filter((c) => c.at && c.author?.__typename !== "Bot").sort((a, b) => a.at.localeCompare(b.at));
+  const threads = (data.reviewThreads?.nodes || []).filter((t) => !t.isResolved).flatMap((t) => {
+    const nodes = t.comments?.nodes || [];
+    const last = nodes.filter((c) => fromOthers(c.author)).at(-1);
+    return last ? [{ ...last, at: last.createdAt, where: `${t.path}${t.line ? `:${t.line}` : ""}`,
+      rootId: t.root?.nodes?.[0]?.databaseId, settled: !fromOthers(nodes.at(-1).author) }] : [];
+  });
+  return [...comments, ...reviews, ...threads].filter((c) => c.at && c.author?.__typename !== "Bot").sort((a, b) => a.at.localeCompare(b.at));
 }
 
 function commentHtml(c, full) {
@@ -548,15 +555,15 @@ function commentHtml(c, full) {
   const long = body.length > LONG_COMMENT && !longOpen.has(c.id);
   const mine = !fromOthers(c.author);
   const reply = replying.has(c.id)
-    ? `${textField(field, `@${c.author.login} `)}<div class="nc-actions">
-        <button type="button" class="nc-run primary" data-pr-action="post_reply" data-field="${esc(field)}" data-reply-to="${esc(c.id)}">Post</button>
+    ? `${textField(field, c.where ? "" : `@${c.author.login} `)}<div class="nc-actions">
+        <button type="button" class="nc-run primary" data-pr-action="post_reply" data-field="${esc(field)}" data-reply-to="${esc(c.id)}"${c.where ? ` data-comment-id="${esc(c.rootId)}"` : ""}>Post</button>
         <button type="button" class="nc-quiet" data-cv-cancel="${esc(c.id)}">Cancel</button></div>`
     : answered.has(c.id) ? (full ? "" : `<div class="cv-reply"><div class="cv-meta"><strong>You</strong><span>replied · answered</span></div>
         <div class="cv-body">${fmtCode(answered.get(c.id))}</div></div>`)
     : mine ? "" : `<div class="nc-actions"><button type="button" data-cv-reply="${esc(c.id)}">Reply</button></div>`;
   return `<div class="cv-item${mine ? " mine" : ""}${answered.has(c.id) ? " answered" : ""}">
     <div class="cv-meta">${c.author.avatarUrl ? `<img src="${esc(c.author.avatarUrl)}" alt="">` : ""}<strong>${esc(c.author.login)}</strong>
-      ${c.verb ? `<span>${esc(c.verb)}</span>` : ""}<a href="${esc(c.url || "")}" target="_blank" rel="noopener">${agoSpan(c.at)}</a></div>
+      ${c.verb ? `<span>${esc(c.verb)}</span>` : ""}${c.where ? `<span>on <code>${esc(c.where)}</code></span>` : ""}<a href="${esc(c.url || "")}" target="_blank" rel="noopener">${agoSpan(c.at)}</a></div>
     ${body.trim() ? `<div class="cv-body">${fmtCode(long ? `${body.slice(0, LONG_COMMENT)}…` : body)}</div>` : ""}
     ${long ? `<button type="button" class="cv-more" data-cv-more="${esc(c.id)}">Show all</button>` : ""}
     ${reply}</div>`;
@@ -568,9 +575,10 @@ function conversationSection(pr) {
   const data = detailCache.get(key)?.data;
   if (!data?.conversation) return "";
   const items = conversation(data);
-  const since = [pr.viewerLatestReview?.submittedAt, ...items.filter((c) => !fromOthers(c.author)).map((c) => c.at)]
+  const since = [pr.viewerLatestReview?.submittedAt, ...items.filter((c) => !c.where && !fromOthers(c.author)).map((c) => c.at)]
     .filter(Boolean).sort().at(-1) || "";
-  const open = items.filter((c) => (fromOthers(c.author) && c.at > since) || replying.has(c.id) || answered.has(c.id));
+  const waiting = (c) => (c.where ? !c.settled : fromOthers(c.author) && c.at > since);
+  const open = items.filter((c) => waiting(c) || replying.has(c.id) || answered.has(c.id));
   if (!items.length) return "";
   const all = earlierShown.has(key);
   if (!open.length) {
@@ -589,8 +597,9 @@ function noteReply(key, commentId, body) {
   answered.set(commentId, body);
   const cached = detailCache.get(key);
   if (cached?.data?.conversation) {
-    cached.data.conversation.nodes.push({ id: `local-${Date.now()}`, body, createdAt: new Date().toISOString(),
-      author: { __typename: "User", login: state.viewer } });
+    const thread = (cached.data.reviewThreads?.nodes || []).find((t) => t.comments?.nodes?.some((c) => c.id === commentId));
+    (thread ? thread.comments : cached.data.conversation).nodes.push({ id: `local-${Date.now()}`, body,
+      createdAt: new Date().toISOString(), author: { __typename: "User", login: state.viewer } });
     if (!cached.loading) cached.updatedAt = null;
   }
   loadDetail(key);
