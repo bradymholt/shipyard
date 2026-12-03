@@ -132,6 +132,14 @@ try {
   await page.waitForSelector('#sidebar .next-card:has-text("approved with comments")');
   check(await page.locator('#sidebar .next-card [data-pr-action="merge"]').count() === 1,
     "an approval with comments on a mergeable PR offers Merge on its card");
+  const thread = page.locator('#sidebar .cv-item:has(code:text("docs/lookups.md:4"))');
+  await thread.waitFor();
+  await thread.locator("[data-cv-reply]").click();
+  check(await thread.locator("textarea").inputValue() === "", "a code thread's reply starts empty");
+  await thread.locator("textarea").fill("Added a line to the docs.");
+  await thread.locator('button[data-pr-action="post_reply"]').click();
+  await thread.locator(".cv-reply").waitFor();
+  check(true, "a code thread shows with its file and line, and Reply answers it in place");
   await page.keyboard.press("Escape");
   await page.locator('.card[data-key="o/r#110"] .next-row').click();
   await page.locator('#sidebar button[data-run-pass="conflicts"]:has-text("Fix conflicts")').click();

@@ -149,6 +149,9 @@ query($id: ID!) { node(id: $id) { ... on PullRequest {
   conversation: comments(last: 10) { nodes { id body createdAt url author { __typename login avatarUrl } } }
   reviews(last: 10, states: [APPROVED, CHANGES_REQUESTED, COMMENTED]) { nodes {
     id body state submittedAt url author { __typename login avatarUrl } } }
+  reviewThreads(first: 50) { nodes { isResolved path line
+    root: comments(first: 1) { nodes { databaseId } }
+    comments(last: 10) { nodes { id body createdAt url author { __typename login avatarUrl } } } } }
 } } }"""
 
 BASE_CHECKS_QUERY = """

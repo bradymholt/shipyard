@@ -90,6 +90,13 @@ class DemoGitHub(FakeGitHub):
             d = self.drafts.get(variables["id"])
             return {"node": {
                 "conversation": {"nodes": copy.deepcopy(self.talk.get(variables["id"], []))}, "reviews": {"nodes": []},
+                "reviewThreads": {"nodes": [
+                    {"isResolved": t["isResolved"], "path": t["path"], "line": t["line"],
+                     "root": {"nodes": [{"databaseId": t["comments"]["nodes"][0]["databaseId"]}]},
+                     "comments": {"nodes": [{"id": f"RC{c['databaseId']}", "body": c["body"], "createdAt": c["createdAt"],
+                                             "url": "", "author": {"__typename": "User", "avatarUrl": "", **c["author"]}}
+                                            for c in t["comments"]["nodes"]]}}
+                    for t in self.nodes.get(variables["id"], {}).get("reviewThreads", {}).get("nodes", [])]},
                 "pendingReviews": {"nodes": [{"id": d["id"], "body": d["body"], "author": {"login": "me"},
                                               "comments": {"nodes": copy.deepcopy(d["comments"])}}] if d else []}}}
         if "PullRequestAutoMerge(" in query:
@@ -106,6 +113,13 @@ class DemoGitHub(FakeGitHub):
         return super().graphql(query, variables)
 
     def rest(self, method, path, body=None):
+        if path.endswith("/replies"):
+            for node in self.nodes.values():
+                for t in node["reviewThreads"]["nodes"]:
+                    if t["comments"]["nodes"][0]["databaseId"] == int(path.split("/")[-2]):
+                        reply = {"databaseId": 950, "body": body["body"], "createdAt": ago(minutes=0), "author": {"login": "me"}}
+                        t["comments"]["nodes"].append(reply)
+                        t["latest"] = {"nodes": [reply]}
         if path.startswith("/repos/o/r/issues/") and path.endswith("/comments"):
             self.talk.setdefault(f"PR_o/r_{path.split('/')[-2]}", []).append(
                 {"id": f"IC{len(self.calls)}", "body": body["body"], "createdAt": ago(minutes=0), "url": "",
@@ -151,7 +165,9 @@ def main():
     gh.put(pr_node(103, head="h103", branch="me/parser", decision="APPROVED",
                    reviews=[{"state": "APPROVED", "author": "jm", "body": ""}]), "author:@me")
     gh.put(pr_node(109, head="h109", branch="me/lookups", decision="APPROVED",
-                   reviews=[{"state": "APPROVED", "author": "jm", "body": "Approving, though I'd prefer a Map here."}]),
+                   reviews=[{"state": "APPROVED", "author": "jm", "body": "Approving, though I'd prefer a Map here."}],
+                   threads=[{"body": "Should the docs mention the new lookup?", "author": "jm", "path": "docs/lookups.md",
+                             "line": 4, "comment_id": 709}]),
            "author:@me")
     gh.put(pr_node(110, head="h110", branch="me/schema", decision="APPROVED", mergeable="CONFLICTING",
                    reviews=[{"state": "APPROVED", "author": "jm", "body": ""}]), "author:@me")
