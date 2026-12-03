@@ -30,9 +30,9 @@ class Config(unittest.TestCase):
         self.assertIs(validate_rules({"nudge": False})["nudge"], False)
         self.assertEqual(validate_rules({"nudge": True})["nudge"], {"after_hours": 24})
         self.assertEqual(validate_rules({"passes": {"pre_review": "ask"}})["passes"]["pre_review"], "ask")
-        self.assertEqual(validate_rules({"address_feedback": {"prompt": "/respond {url}"}})["address_feedback"],
-                         {"prompt": "/respond {url}"})
-        for bad in ({"address_feedback": {"prompt": ""}}, {"nudge": {"after_days": 1}}, {"nudge": {"after_hours": 0}}, {"merge": "yes"},
+        self.assertIs(validate_rules({"address_feedback": {"prompt": "/respond {url}"}})["address_feedback"], True,
+                      "a config from before the prompt was retired still loads")
+        for bad in ({"address_feedback": {"other": 1}}, {"nudge": {"after_days": 1}}, {"nudge": {"after_hours": 0}}, {"merge": "yes"},
                     {"passes": {"pre_review": "sometimes"}}, {"passes": {"lint": "auto"}}, {"unknown": 1},
                     {"instructions": {"lint": "x"}}, {"instructions": {"ci_failed": 3}}):
             with self.subTest(bad=bad), self.assertRaises(ValueError):
