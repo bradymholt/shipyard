@@ -437,6 +437,26 @@ def edit_draft_comment(gh, snap, payload, ctx):
     return "edited a comment in your draft review"
 
 
+def add_draft_comment(gh, snap, payload, ctx):
+    """A line comment in your pending review, starting one at the PR's head when there is none."""
+    body = _text(payload)
+    side = payload.get("side") or "RIGHT"
+    line = int(payload.get("line") or 0)
+    if side not in ("LEFT", "RIGHT") or not line or not payload.get("path"):
+        raise ActionError("Which line?")
+    review = payload.get("review_id")
+    if not review:
+        data = gh.graphql("mutation($pr: ID!, $oid: GitObjectID) { addPullRequestReview(input: {pullRequestId: $pr, commitOID: $oid}) "
+                          "{ pullRequestReview { id } } }", {"pr": snap["id"], "oid": snap.get("head")})
+        review = (((data or {}).get("addPullRequestReview") or {}).get("pullRequestReview") or {}).get("id")
+        if not review:
+            raise ActionError("GitHub didn't start a draft review.")
+    gh.graphql("mutation($review: ID!, $path: String!, $line: Int!, $side: DiffSide!, $body: String!) { addPullRequestReviewThread("
+               "input: {pullRequestReviewId: $review, path: $path, line: $line, side: $side, body: $body}) { clientMutationId } }",
+               {"review": review, "path": payload["path"], "line": line, "side": side, "body": body})
+    return "added a comment to your draft review"
+
+
 def delete_draft_comment(gh, snap, payload, ctx):
     gh.graphql("mutation($id: ID!) { deletePullRequestReviewComment(input: {id: $id}) { clientMutationId } }",
                {"id": _need(payload, "comment_id", "comment")})
@@ -490,7 +510,7 @@ RUN = {
     "enable_auto_merge": enable_auto_merge, "disable_auto_merge": undo_enable_auto_merge,
     "merge": merge, "mark_ready": mark_ready, "update_branch": update_branch,
     "post_reply": post_reply, "nudge": nudge, "approve": approve, "resolve_thread": resolve_thread, "react": react,
-    "edit_draft_comment": edit_draft_comment, "delete_draft_comment": delete_draft_comment,
+    "edit_draft_comment": edit_draft_comment, "add_draft_comment": add_draft_comment, "delete_draft_comment": delete_draft_comment,
     "submit_draft_review": submit_draft_review, "apply_suggestion": apply_suggestion, "discard_draft_review": discard_draft_review,
     "comment_unresolved": comment_unresolved, "submit_review": submit_review, "apply_fix": apply_fix,
     "draft_review": draft_review, "push_merge": push_merge,

@@ -37,6 +37,9 @@ class DemoGitHub(FakeGitHub):
         self.merged = {"author:@me": [], "reviewed-by:@me": []}
         self.resolved = {"T2"}
         self.reacted = set()
+        self.pr_files = [{"filename": "webhooks.py", "status": "modified",
+                          "patch": "@@ -10,2 +10,3 @@\n def send(event):\n-    retries = 3\n+    retries = 5\n+    backoff = 2"},
+                         {"filename": "logo.png", "status": "added"}]
         self.pending = {"id": "PRR1", "body": "Close; two small things.", "author": {"login": "me"}, "comments": {"nodes": [
             {"id": "PRC1", "body": "Name this `MAX_RETRIES`.", "path": "webhooks.py", "line": 12, "outdated": False,
              "diffHunk": "@@ -10,2 +10,3 @@\n def send(event):\n+    retries = 5"},
@@ -70,6 +73,14 @@ class DemoGitHub(FakeGitHub):
             return {}
         if "Reaction(" in query:
             (self.reacted.discard if "removeReaction" in query else self.reacted.add)(variables["id"])
+            return {}
+        if "addPullRequestReview(" in query:
+            self.pending = self.pending or {"id": "PRR2", "body": "", "author": {"login": "me"}, "comments": {"nodes": []}}
+            return {"addPullRequestReview": {"pullRequestReview": {"id": self.pending["id"]}}}
+        if "addPullRequestReviewThread" in query:
+            nodes = self.pending["comments"]["nodes"]
+            nodes.append({"id": f"PRC{len(nodes) + 10}", "body": variables["body"], "path": variables["path"],
+                          "line": variables["line"], "outdated": False, "diffHunk": ""})
             return {}
         if "updatePullRequestReviewComment" in query:
             for c in self.pending["comments"]["nodes"]:

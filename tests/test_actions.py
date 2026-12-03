@@ -144,6 +144,16 @@ class Actions(unittest.TestCase):
                          "2026-01-01T00:00:03.0Z Post job cleanup."])
         self.assertEqual(log_excerpt(log), "1 failed\n##[error]Process exited with code 1")
 
+    def test_add_draft_comment_starts_a_review_when_there_is_none(self):
+        class StartsReview(RecordingGitHub):
+            def graphql(self, query, variables):
+                super().graphql(query, variables)
+                return {"addPullRequestReview": {"pullRequestReview": {"id": "R9"}}}
+        gh = StartsReview()
+        actions.run(gh, "add_draft_comment", snap(), {"path": "a.py", "line": 4, "side": "RIGHT", "body": "Why?"})
+        self.assertIn("addPullRequestReview(", gh.calls[0][1])
+        self.assertEqual(gh.calls[1][2], {"review": "R9", "path": "a.py", "line": 4, "side": "RIGHT", "body": "Why?"})
+
     def test_submit_draft_review(self):
         gh = RecordingGitHub()
         self.assertEqual(actions.run(gh, "submit_draft_review", snap(), {"review_id": "R1", "event": "APPROVE", "body": " LGTM "}), "approved")

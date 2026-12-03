@@ -104,8 +104,8 @@ export function closeSidebar() {
 
 // Actions that change what the timeline read shows; a reaction doesn't touch the PR's updatedAt.
 const DETAIL_ACTIONS = new Set(["post_reply", "resolve_thread", "react", "edit_draft_comment", "delete_draft_comment",
-  "submit_draft_review", "discard_draft_review", "apply_suggestion"]);
-const DRAFT_TEXT = new Set(["edit_draft_comment", "submit_draft_review"]);
+  "submit_draft_review", "discard_draft_review", "apply_suggestion", "add_draft_comment"]);
+const DRAFT_TEXT = new Set(["edit_draft_comment", "submit_draft_review", "add_draft_comment"]);
 
 function refreshDetail(key) {
   const cached = detailCache.get(key);
@@ -690,7 +690,7 @@ function draftPane(pr) {
   const loading = detailState(key);
   if (loading) return loading;
   const review = myPending(detailCache.get(key).data);
-  if (!review) return `<div class="sb-empty">You have no draft review on this PR.</div>`;
+  if (!review) return `<p class="sb-empty">You have no draft review on this PR. A line comment starts one, visible only to you until you submit it.</p>${lineCommentHtml(pr, null)}`;
   const comments = review.comments?.nodes || [];
   const card = draftCard(pr);
   const field = `drs-${review.id}`;
@@ -714,7 +714,75 @@ function draftPane(pr) {
         `<option value="${e}"${e === event ? " selected" : ""}>${label}</option>`).join("")}</select>
         <button type="button" class="nc-run primary" data-pr-action="submit_draft_review" ${reviewId} data-field="${esc(field)}"${done}>Submit review</button>
         <button type="button" class="nc-run nc-quiet" data-pr-action="discard_draft_review" ${reviewId}
-          data-confirm="Discard the review${comments.length ? ` and its ${comments.length} comment${comments.length === 1 ? "" : "s"}` : ""}?">Discard</button></div></div>`;
+          data-confirm="Discard the review${comments.length ? ` and its ${comments.length} comment${comments.length === 1 ? "" : "s"}` : ""}?">Discard</button></div></div>`
+    .replace('<div class="th dr-submit">', `${lineCommentHtml(pr, review.id)}<div class="th dr-submit">`);
+}
+
+// Picking a line to comment on: the changed files are read when you start, and one file's diff shows at a time.
+const prFiles = new Map();  // key -> { head, loading, data, error }
+let picker = null;          // { key, file, side, line }
+const MAX_DIFF_ROWS = 1500;
+
+async function loadPrFiles(pr) {
+  const key = prKey(pr);
+  const cached = prFiles.get(key);
+  if (cached && (cached.loading || cached.head === pr.headRefOid)) return;
+  prFiles.set(key, { head: pr.headRefOid, loading: true, data: cached?.data || null });
+  let entry;
+  try {
+    entry = { head: pr.headRefOid, data: await apiGet(`api/pr-files?key=${encodeURIComponent(key)}`) };
+  } catch (err) {
+    entry = { head: pr.headRefOid, data: cached?.data || null, error: err.message };
+  }
+  prFiles.set(key, entry);
+  if (sidebarKey === key) renderSidebar();
+}
+
+// Each diff line with the side and number GitHub anchors a comment to: new lines on the right, removed on the left.
+function diffRows(patch) {
+  const rows = [];
+  let left = 0;
+  let right = 0;
+  for (const text of (patch || "").split("\n")) {
+    const hunk = /^@@ -(\d+)(?:,\d+)? \+(\d+)/.exec(text);
+    if (hunk) { left = Number(hunk[1]); right = Number(hunk[2]); rows.push({ hunk: text }); continue; }
+    if (text.startsWith("\\")) continue;
+    if (text[0] === "-") rows.push({ text, cls: "del", side: "LEFT", line: left++ });
+    else if (text[0] === "+") rows.push({ text, cls: "add", side: "RIGHT", line: right++ });
+    else { rows.push({ text, cls: "", side: "RIGHT", line: right++ }); left++; }
+  }
+  return rows;
+}
+
+function lineCommentHtml(pr, reviewId) {
+  const key = prKey(pr);
+  if (picker?.key !== key) {
+    return `<div class="nc-actions dr-add-start"><button type="button" data-start-pick>Add a line comment</button></div>`;
+  }
+  loadPrFiles(pr);
+  const entry = prFiles.get(key);
+  const head = `<div class="cv-h"><strong>Add a line comment</strong><span class="cv-aside"><button type="button" class="nc-quiet" data-stop-pick>Cancel</button></span></div>`;
+  if (!entry?.data) {
+    return `<div class="th dr-add">${head}<div class="sb-empty">${entry?.error ? `Couldn't list the changed files: ${esc(entry.error)}` : "Reading the changed files…"}</div></div>`;
+  }
+  const files = entry.data.files.filter((f) => f.patch);
+  const file = files.find((f) => f.path === picker.file);
+  const select = `<select data-pick-file aria-label="File"><option value="">Pick a changed file…</option>${files.map((f) =>
+    `<option value="${esc(f.path)}"${f.path === picker.file ? " selected" : ""}>${esc(f.path)}</option>`).join("")}</select>`;
+  if (!file) return `<div class="th dr-add">${head}${select}</div>`;
+  const rows = diffRows(file.patch);
+  const field = `dl-${key}`;
+  const form = (r) => `<div class="dr-form">${textField(field, "")}<div class="nc-actions">
+    <button type="button" class="nc-run primary" data-pr-action="add_draft_comment" data-field="${esc(field)}" data-path="${esc(file.path)}"
+      data-line="${r.line}" data-side="${r.side}"${reviewId ? ` data-review-id="${esc(reviewId)}"` : ""}>Add to draft review</button></div></div>`;
+  const body = rows.slice(0, MAX_DIFF_ROWS).map((r) => {
+    if (r.hunk) return `<div class="dr-hunk">${esc(r.hunk)}</div>`;
+    const picked = picker.side === r.side && picker.line === r.line;
+    return `<button type="button" class="dr-line ${r.cls}${picked ? " picked" : ""}" data-pick-line="${r.side}:${r.line}"
+      aria-pressed="${picked}"><span class="dr-num">${r.line}</span><span class="dr-text">${esc(r.text) || " "}</span></button>${picked ? form(r) : ""}`;
+  }).join("");
+  const more = rows.length > MAX_DIFF_ROWS ? `<div class="sb-empty">The rest of this diff is too long to show here.</div>` : "";
+  return `<div class="th dr-add">${head}${select}<div class="dr-diff">${body}</div>${more}</div>`;
 }
 
 // Read again when the failing set changes, which covers a new push too.
@@ -766,7 +834,7 @@ function wideBody(pr) {
       threads: (d.reviewThreads?.nodes || []).filter((t) => !t.isResolved).length,
     },
   };
-  const hasDraft = pending || (!d && polledPending(pr)) || section === "draft";
+  const hasDraft = pending || (!d && polledPending(pr)) || section === "draft" || (isReviewPr(pr) && !pr.mergedAt);
   const hasChecks = !!rollupState(pr) || section === "checks";
   const rail = Object.entries(SECTIONS).filter(([id]) => (id !== "draft" || hasDraft) && (id !== "checks" || hasChecks)).map(([id, label]) =>
     `<button type="button" role="tab" aria-selected="${section === id}" data-section="${id}">${label}${counts[id] ? `<span class="sb-rail-n">${counts[id]}</span>` : ""}</button>`).join("");
@@ -822,6 +890,10 @@ $("#sidebar").addEventListener("input", (e) => {
 $("#sidebar").addEventListener("change", async (e) => {
   const t = e.target;
   if (t.dataset.field) drafts.set(t.dataset.field, t.value);
+  if (t.dataset.pickFile !== undefined && picker) {
+    Object.assign(picker, { file: t.value || null, side: null, line: null });
+    renderSidebar();
+  }
   if (t.dataset.snooze !== undefined && t.value !== "") {
     const hours = Number(t.value) || null;
     await busy(null, () => apiCall(`api/snooze?key=${encodeURIComponent(t.dataset.snooze)}`, { hours }));
@@ -855,6 +927,16 @@ $("#sidebar").addEventListener("click", async (e) => {
       box.setSelectionRange(box.value.length, box.value.length);
       box.scrollIntoView({ block: "nearest" });
     }
+    return;
+  }
+  if (t("[data-start-pick]")) { picker = { key, file: null, side: null, line: null }; return renderSidebar(); }
+  if (t("[data-stop-pick]")) { picker = null; return renderSidebar(); }
+  if ((btn = t("[data-pick-line]")) && picker) {
+    const [side, line] = btn.dataset.pickLine.split(":");
+    const same = picker.side === side && picker.line === Number(line);
+    Object.assign(picker, same ? { side: null, line: null } : { side, line: Number(line) });
+    renderSidebar();
+    $("#sidebar").querySelector(".dr-form textarea")?.focus({ preventScroll: true });
     return;
   }
   if ((btn = t("[data-show-resolved]"))) {
@@ -941,6 +1023,7 @@ $("#sidebar").addEventListener("click", async (e) => {
     if (btn.dataset.method) payload.method = btn.dataset.method;
     if (btn.dataset.commentId) payload.comment_id = /^\d+$/.test(btn.dataset.commentId) ? Number(btn.dataset.commentId) : btn.dataset.commentId;
     if (btn.dataset.reviewId) payload.review_id = btn.dataset.reviewId;
+    if (action === "add_draft_comment") Object.assign(payload, { path: btn.dataset.path, line: Number(btn.dataset.line), side: btn.dataset.side });
     if (btn.dataset.suggestion !== undefined) {
       Object.assign(payload, { path: btn.dataset.path, line: Number(btn.dataset.line), start_line: Number(btn.dataset.startLine),
         suggestion: btn.dataset.suggestion, author: btn.dataset.author });
@@ -980,6 +1063,7 @@ $("#sidebar").addEventListener("click", async (e) => {
         if (action === "delete_draft_comment") review.comments.nodes = nodes.filter((c) => c.id !== payload.comment_id);
         else for (const c of nodes) if (c.id === payload.comment_id) c.body = payload.body;
       }
+      if (action === "add_draft_comment" && picker) Object.assign(picker, { side: null, line: null });
       if (DETAIL_ACTIONS.has(action)) refreshDetail(key);
       if (merged) closeSidebar();
       else render();

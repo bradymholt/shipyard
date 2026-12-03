@@ -1146,6 +1146,17 @@ class Orchestrator:
                         "log": log_excerpt(tail)})
         return {"ok": True, "head": snap.get("head"), "checks": out}
 
+    def pr_files(self, key):
+        """The PR's changed files and their patches, for picking a line to comment on."""
+        snap = self.snapshot_or_error(key)
+        files = []
+        for page in range(1, 4):
+            batch = self.github.rest("GET", f"/repos/{snap['repo']}/pulls/{snap['number']}/files?per_page=100&page={page}") or []
+            files += [{"path": f.get("filename"), "status": f.get("status"), "patch": f.get("patch")} for f in batch]
+            if len(batch) < 100:
+                break
+        return {"ok": True, "head": snap.get("head"), "files": files}
+
     def views(self):
         """Your views from the config file, and the one showing: "" is everything you're
         involved in, which needs no view at all."""
