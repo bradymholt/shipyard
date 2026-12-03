@@ -327,6 +327,12 @@ try {
     "an author's comment you already answered shows no Author replied");
   check(await page.locator('.card[data-key="o/r#204"]').count() === 0, "a comment-only review doesn't add the PR to Reviews");
   check(await page.locator('.card[data-key="o/r#205"]').count() === 1, "a comment-only review that answered your review request keeps the PR on Reviews");
+  check((await chipText(page, 206))?.includes("Approve workflows · 1"), "a fork's workflows waiting for approval → Approve workflows");
+  await page.locator('.card[data-key="o/r#206"] .next-row').click();
+  await page.locator('#sidebar [data-pr-action="approve_workflows"]').click();
+  await page.waitForFunction(() => !document.querySelector('#sidebar [data-pr-action="approve_workflows"]'), null, { timeout: 5000 }).catch(() => {});
+  check(!(await chipText(page, 206))?.includes("Approve workflows"), "Approve workflows approves the runs and the step clears");
+  await page.keyboard.press("Escape");
   await page.locator('.card[data-key="o/r#201"] .next-row').click();
   await page.waitForSelector('#sidebar [data-pr-action="submit_draft_review"]');
   check(await sb.locator('a.btn-link:has-text("Finish review on GitHub")').count() === 0, "a draft Shipyard can show is finished here, with no GitHub button");

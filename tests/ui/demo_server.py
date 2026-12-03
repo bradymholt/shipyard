@@ -113,6 +113,8 @@ class DemoGitHub(FakeGitHub):
         return super().graphql(query, variables)
 
     def rest(self, method, path, body=None):
+        if path.endswith("/approve"):
+            self.awaiting_runs = []
         if path.endswith("/replies"):
             for node in self.nodes.values():
                 for t in node["reviewThreads"]["nodes"]:
@@ -191,6 +193,10 @@ def main():
                    reviews=[{"state": "COMMENTED", "author": "rev"}],
                    threads=[{"body": "Done?", "author": "me"}, {"body": "Not yet", "author": "rev"}]), "author:@me")
     gh.put(pr_node(108, head="h108", branch="me/flag", decision="CHANGES_REQUESTED", requested=["rev"]), "author:@me")
+    fork = pr_node(206, author="fay", head="h206", branch="fay/first-pr", requested=["me"], ci=None, updated=ago(hours=2))
+    fork["isCrossRepository"] = True
+    gh.put(fork, "review-requested:@me")
+    gh.awaiting_runs = [{"id": 4206, "name": "CI", "event": "pull_request"}]
     gh.put(pr_node(201, author="alice", head="h201", branch="alice/search", requested=["me"],
                    updated=ago(hours=4)), "review-requested:@me")
     gh.put(pr_node(202, author="bob", head="h202", branch="bob/export", requested=["me"],

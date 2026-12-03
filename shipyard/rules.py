@@ -136,6 +136,10 @@ def next_steps(snap, rules, cards=(), now=None):
         return []
     out = []
     if not snap.get("mine"):
+        runs = snap.get("approval_runs") or []
+        if runs:
+            out.append({"kind": "approve_workflows", "label": f"Approve workflows · {len(runs)}", "tone": "gold",
+                        "runs": runs, "title": "GitHub waits for a maintainer before running a fork's workflows"})
         review = snap.get("my_review")
         requested = snap.get("requested_me")
         if (requested or snap.get("owner_review")) and not review and rules.get("review"):

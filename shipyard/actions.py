@@ -397,13 +397,22 @@ def push_merge(gh, snap, payload, ctx):
     return f"resolved the conflicts with {snap.get('base')} and pushed the merge"
 
 
+def approve_workflows(gh, snap, payload, ctx):
+    runs = [int(r) for r in payload.get("runs") or []]
+    if not runs:
+        raise ActionError("No workflow runs to approve.")
+    for run_id in runs:
+        gh.rest("POST", f"/repos/{snap['repo']}/actions/runs/{run_id}/approve")
+    return f"approved {len(runs)} workflow run{'s' if len(runs) != 1 else ''} to run"
+
+
 RUN = {
     "rerun_checks": rerun_checks, "restart_runs": restart_runs, "rerequest_review": rerequest_review,
     "enable_auto_merge": enable_auto_merge, "disable_auto_merge": undo_enable_auto_merge,
     "merge": merge, "mark_ready": mark_ready, "update_branch": update_branch,
     "post_reply": post_reply, "nudge": nudge, "approve": approve,
     "comment_unresolved": comment_unresolved, "submit_review": submit_review, "apply_fix": apply_fix,
-    "draft_review": draft_review, "push_merge": push_merge,
+    "draft_review": draft_review, "push_merge": push_merge, "approve_workflows": approve_workflows,
     "edit_draft_comment": edit_draft_comment, "delete_draft_comment": delete_draft_comment, "submit_draft_review": submit_draft_review,
 }
 UNDO = {"enable_auto_merge": undo_enable_auto_merge}

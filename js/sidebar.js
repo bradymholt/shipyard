@@ -444,7 +444,11 @@ function derivedCardHtml(pr, chip) {
   const rerequest = rerequestButton(chip.reviewers, null, chip.kind === "address_feedback" ? "" : "primary");
   let body = "";
   let actionsHtml = "";
-  if (chip.kind === "merge") {
+  if (chip.kind === "approve_workflows") {
+    const names = [...new Set(chip.runs.map((r) => r.name).filter(Boolean))].join(", ");
+    body = `GitHub won't run this fork's workflows until a maintainer approves them${names ? `: ${esc(names)}` : ""}. Until then the PR has no checks, and auto-merge waits.`;
+    actionsHtml = `<button type="button" class="nc-run primary" data-pr-action="approve_workflows" data-runs="${esc(chip.runs.map((r) => r.id).join(","))}">Approve workflows</button>`;
+  } else if (chip.kind === "merge") {
     body = "Approved and checks are green.";
     actionsHtml = run("merge", "Merge", "primary") + (pr.viewerCanEnableAutoMerge ? run("enable_auto_merge", "Enable auto-merge") : "");
   } else if (chip.kind === "rerequest_mine") {
@@ -507,7 +511,9 @@ function nextSection(pr) {
   const open = !pr.mergedAt;
   // A new session is opened from the header, not shown as a card.
   const cards = (cp?.cards || []).filter((c) => c.pass !== "new_session");
-  let html = cards.map((c, i) => serverCardHtml(pr, c, i === 0)).join("");
+  // Approving a fork's workflows unblocks its checks, so it leads even when a pass left a card.
+  const gate = cards.length && open ? serverSteps(pr).find((s) => s.kind === "approve_workflows") : null;
+  let html = (gate ? derivedCardHtml(pr, gate) : "") + cards.map((c, i) => serverCardHtml(pr, c, i === 0 && !gate)).join("");
   if (!html && cp) html = derivedCardHtml(pr, serverSteps(pr)[0] || (cp.chip?.kind !== "snoozed" ? cp.chip : null));
   if (!html) {
     html = !cp && open
@@ -777,6 +783,7 @@ $("#sidebar").addEventListener("click", async (e) => {
     if (btn.dataset.commentId) payload.comment_id = btn.dataset.commentId;
     if (action === "approve" && field) payload.merge = !!$(`#sidebar [data-merge-on-approve="${field}"]`)?.checked;
     if (btn.dataset.reviewers) payload.reviewers = btn.dataset.reviewers.split(",");
+    if (btn.dataset.runs) payload.runs = btn.dataset.runs.split(",");
     if (btn.dataset.method) payload.method = btn.dataset.method;
     const cp = pr && serverPr(pr);
     const cards = cp?.cards;

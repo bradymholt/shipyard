@@ -35,7 +35,7 @@ query($q: String!, $after: String) {
 
 DETAIL_FIELDS = """
   id number title url state isDraft createdAt updatedAt mergedAt closedAt body
-  headRefName headRefOid baseRefName additions deletions changedFiles
+  headRefName headRefOid baseRefName additions deletions changedFiles isCrossRepository
   baseRef { rules(first: 50) { nodes { type parameters {
     ... on RequiredStatusChecksParameters { requiredStatusChecks { context } } } } } }
   repository { nameWithOwner viewerDefaultMergeMethod }
@@ -440,6 +440,7 @@ def snapshot(node, viewer):
         "viewer": viewer,
         "mine": author == viewer,
         "author_bot": (node.get("author") or {}).get("__typename") == "Bot",
+        "fork": bool(node.get("isCrossRepository")),
         "branch": node.get("headRefName"),
         "base": node.get("baseRefName"),
         "head": node.get("headRefOid"),

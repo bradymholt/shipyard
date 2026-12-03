@@ -28,6 +28,7 @@ class FakeGitHub:
         self.pr_files = [{"filename": "a.py"}]
         self.running_runs = set()
         self.base_contexts = []
+        self.awaiting_runs = []
 
     def put(self, node, *lists):
         self.nodes[node["id"]] = node
@@ -59,6 +60,8 @@ class FakeGitHub:
             return self.compare
         if path == "/user":
             return {"login": VIEWER}
+        if "status=action_required" in path:
+            return {"workflow_runs": self.awaiting_runs}
         return self.pr_files if path.split("?")[0].endswith("/files") else {}
 
     def job_log_tail(self, repo, job_id, lines=150):
@@ -449,6 +452,22 @@ class Stacks(OrchestratorCase):
         self.comp.do_action("o/r#2", "update_branch", {"method": "rebase"})
         self.assertEqual(self.gh.calls[-1][2]["m"], "REBASE")
         self.assertEqual(self.comp.page_state()["prs"]["o/r#2"]["steps"], [])
+
+    def test_a_fork_pr_whose_workflows_wait_for_approval_leads_with_approving_them(self):
+        node = pr_node(3, author="alice", head="f1", ci=None, requested=["me"])
+        node["isCrossRepository"] = True
+        self.gh.put(node, "review-requested:@me")
+        self.gh.awaiting_runs = [{"id": 77, "name": "CI", "event": "pull_request"}]
+        steps = self.poll()["o/r#3"]["steps"]
+        self.assertEqual([s["label"] for s in steps], ["Approve workflows · 1", "Review"])
+        self.comp.do_action("o/r#3", "approve_workflows", {"runs": [77]})
+        self.assertEqual(self.gh.calls[-1][:2], ("POST", "/repos/o/r/actions/runs/77/approve"))
+        self.assertEqual([s["kind"] for s in self.comp.page_state()["prs"]["o/r#3"]["steps"]], ["review"])
+
+    def test_a_pr_from_the_same_repo_never_asks_about_workflow_approvals(self):
+        self.gh.put(pr_node(4, author="alice", ci=None, requested=["me"]), "review-requested:@me")
+        self.poll()
+        self.assertFalse([c for c in self.gh.calls if "/actions/runs?" in c[1]])
 
 
 class ChangesRequested(OrchestratorCase):
