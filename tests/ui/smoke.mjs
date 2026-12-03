@@ -247,6 +247,28 @@ try {
   check(await page.locator('.card[data-key="o/r#103"]:not(.merged)').count() === 0, "Merge moves the card to Recently merged right away");
   check(!(await page.evaluate(() => document.body.classList.contains("sidebar-open"))), "Merge closes the sidebar");
 
+  const amKey = await page.locator(".card[data-key]:has(button.am-toggle.off:not(.draft-toggle))").first().getAttribute("data-key");
+  const am = page.locator(`.card[data-key="${amKey}"] button.am-toggle`);
+  let refuseAutoMerge;
+  const autoMergeRefused = new Promise((resolve) => { refuseAutoMerge = resolve; });
+  await page.route("**/api/pr-action?*action=enable_auto_merge*", async (route) => {
+    await autoMergeRefused;
+    await route.fulfill({ status: 502, json: { error: "Auto-merge isn't allowed here." } });
+  });
+  await am.click();
+  check(await am.evaluate((b) => b.classList.contains("on")), "Auto-merge turns on as soon as you click it");
+  refuseAutoMerge();
+  await page.waitForSelector("#error-dialog[open]", { timeout: 5000 }).catch(() => {});
+  check(await am.evaluate((b) => b.classList.contains("off")), "auto-merge GitHub refused turns back off");
+  await page.locator("#error-close").click();
+  await page.unroute("**/api/pr-action?*action=enable_auto_merge*");
+  const accepted = page.waitForResponse((r) => r.url().includes("action=enable_auto_merge"));
+  await am.click();
+  await accepted;
+  check(await am.evaluate((b) => b.classList.contains("on")), "auto-merge GitHub accepted stays on");
+  await am.click();
+  check(await am.evaluate((b) => b.classList.contains("off")), "turning auto-merge off shows at once too");
+
   await page.locator('.card[data-key="o/r#105"] .card-meta').click();
   await page.waitForSelector("#sidebar select[data-snooze]");
   await sb.locator("select[data-snooze]").selectOption("24");

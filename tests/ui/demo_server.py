@@ -90,6 +90,13 @@ class DemoGitHub(FakeGitHub):
                                                                 "committedDate": ago(hours=5)}},
                 {"__typename": "PullRequestReview", "state": "CHANGES_REQUESTED", "submittedAt": ago(hours=2),
                  "author": {"login": "rev"}}]}}}
+        if "PullRequestAutoMerge(" in query:
+            node = self.nodes[variables["id"]]
+            on = "enablePullRequestAutoMerge" in query
+            node.update(autoMergeRequest={"enabledAt": ago(minutes=0)} if on else None,
+                        viewerCanDisableAutoMerge=on, viewerCanEnableAutoMerge=not on)
+            self.put(node, *[name for name, nodes in self.lists.items() if node in nodes])
+            return {}
         if "mergePullRequest" in query:
             node = self.nodes[variables["id"]]
             node.update(state="MERGED", mergedAt=ago(minutes=0))
