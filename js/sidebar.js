@@ -322,7 +322,6 @@ function proposalHtml(pr, card, p, i, bare = false, lead = false) {
       : `<button type="button" data-show-diff="${field}">Show diff</button>`;
   }
   if (p.action === "rerun_checks" && card.auto_wait?.manual) button = cancelWaitButton(card);
-  if (p.action === "approve") button += `<a class="btn-link" href="${esc(`${pr.url}/files`)}" target="_blank" rel="noopener">Finish review on GitHub</a>`;
   const where = p.action === "post_reply" && p.payload?.comment_id
     ? ` · replies on <a class="nc-thread" href="${esc(`${pr.url}#discussion_r${p.payload.comment_id}`)}" target="_blank" rel="noopener">the review thread</a>` : "";
   return `
