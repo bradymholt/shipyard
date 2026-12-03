@@ -311,11 +311,21 @@ try {
     && await sb.locator('a.btn-link:has-text("Finish review on GitHub")').count() === 0,
     "the re-review card shows its drafted comment to edit and submit here");
   await sb.locator('textarea[data-field="ds-PRR2"]').fill("Empty exports still crash.");
-  await page.route("**/api/pr-action?*", (route) => route.fulfill({ status: 502, json: { error: "GitHub is down." } }));
+  await sb.locator('select[data-field="ds-PRR2-event"]').selectOption("REQUEST_CHANGES");
+  let failGitHub;
+  const githubAnswered = new Promise((resolve) => { failGitHub = resolve; });
+  await page.route("**/api/pr-action?*", async (route) => {
+    await githubAnswered;
+    await route.fulfill({ status: 502, json: { error: "GitHub is down." } });
+  });
+  const laneOf = (key) => page.evaluate((k) => document.querySelector(`.card[data-key="${k}"]`)?.closest(".lane")?.querySelector(".lane-header")?.textContent || "", key);
   await sb.locator('[data-pr-action="submit_draft_review"]').click();
   check(!(await page.evaluate(() => document.body.classList.contains("sidebar-open"))), "Submit review closes the sidebar without waiting on GitHub");
+  check((await laneOf("o/r#202")).startsWith("Review submitted"), "a submitted review moves its card to Review submitted before GitHub answers");
+  failGitHub();
   await page.waitForSelector("#error-dialog[open]", { timeout: 5000 }).catch(() => {});
   check((await page.locator("#error-title").textContent()).includes("Couldn't submit the review on o/r#202"), "a failed submit says which PR it was");
+  check((await laneOf("o/r#202")).startsWith("To review"), "a review GitHub didn't take moves back to To review");
   await page.locator("#error-action").click();
   await page.waitForSelector('#sidebar textarea[data-field="ds-PRR2"]', { timeout: 5000 }).catch(() => {});
   check(await sb.locator('textarea[data-field="ds-PRR2"]').inputValue().catch(() => "") === "Empty exports still crash.",
