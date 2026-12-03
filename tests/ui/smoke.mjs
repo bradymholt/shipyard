@@ -340,10 +340,11 @@ try {
   check((await sb.locator(".nc-verdict").textContent()).includes("Request changes"), "the pre-review leads with its verdict");
   check(!(await sb.locator(".next-card.first").textContent()).includes("Solid overall"), "a review card with a verdict leaves out the summary");
   const auto = sb.locator("input[data-auto-approve]");
-  check(await auto.isChecked() && (await sb.locator(".sb-auto .auto-why").textContent()).startsWith("Set by the pre-review"),
-    "the pre-review turns auto-approve on for small asks");
+  check(await auto.isChecked() && (await sb.locator(".next-card.first .sb-auto label").getAttribute("title")).startsWith("Set by the pre-review")
+    && await sb.locator(".sb-h", { hasText: "Auto-approve" }).count() === 0,
+    "the pre-review turns auto-approve on for small asks, inside the review card");
   await auto.uncheck();
-  await page.waitForFunction(() => document.querySelector("#sidebar .sb-auto .auto-why")?.textContent.startsWith("Set by you"));
+  await page.waitForFunction(() => document.querySelector("#sidebar .sb-auto label")?.title.startsWith("Set by you"));
   check(!(await auto.isChecked()), "unchecking auto-approve saves your choice");
   if (shots) await page.screenshot({ path: `${shots}/sidebar-review.png` });
   check(await sb.locator('select[data-field="ds-PRR1-event"]').inputValue() === "REQUEST_CHANGES"
