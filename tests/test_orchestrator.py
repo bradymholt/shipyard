@@ -227,7 +227,6 @@ class SharedCosts(OrchestratorCase):
             self.comp.merged_history("o/r ", "mine")
             self.assertEqual(search.call_count, 1)
 
-
     def test_insights_search_recent_merges_once_per_view(self):
         node = pr_node(state="MERGED", merged_at="2026-10-20T00:00:00Z")
         node["reviews"] = {"nodes": [{"state": "APPROVED", "submittedAt": "2026-10-19T00:00:00Z", "author": {"login": "rev"}},
@@ -324,7 +323,6 @@ class PageState(OrchestratorCase):
         self.assertEqual((pr["pr"]["number"], pr["pr"]["headRefName"]), (1, "feature"))
         self.assertEqual(pr["lists"], ["mine"])
         self.assertEqual([w["branch"] for w in self.comp.page_state()["worktrees"]], ["feature"])
-
 
     def test_a_pr_search_briefly_misses_keeps_its_cards(self):
         node = pr_node(author="alice", requested=["me"])
@@ -742,7 +740,18 @@ class CiFailed(OrchestratorCase):
         self.assertEqual(self.comp.page_state()["prs"]["o/r#1"]["cards"][0]["kind"], "pass")
 
 
+SMALL_CHANGE = [{"filename": "a.py", "status": "modified", "additions": 1, "deletions": 1}]
+
+
+def earlier_review(state="CHANGES_REQUESTED"):
+    """Your review from before the author's latest push."""
+    return {"databaseId": 9, "state": state, "submittedAt": "2026-10-19T00:00:00Z", "commit": {"oid": "old"}}
+
+
 class Reviews(OrchestratorCase):
+    def review_posted(self, number=7):
+        return any(c[1] == f"/repos/o/r/pulls/{number}/reviews" for c in self.gh.calls)
+
     def setUp(self):
         super().setUp()
         self.raw = {"rules": {"passes": {"pre_review": "auto"}}}
@@ -782,6 +791,13 @@ class Reviews(OrchestratorCase):
                     "user:@me -author:@me", "reviewed-by:@me")
         self.assertFalse(self.poll()["me/lib#6"]["ownerReview"])
 
+    def test_pre_review_refuses_your_own_pr(self):
+        self.gh.put(pr_node(), "author:@me")
+        self.poll()
+        card = self.comp.run_pass_now("o/r#1", "pre_review")["card"]
+        self.idle()
+        self.assertIn("this one is yours", self.comp.db.card(card)["error"])
+
     def test_clean_approval_stays_a_button_at_any_confidence(self):
         self.agent.answers["first-pass code review"] = {"summary": "Fine.", "proposals": [
             {"action": "submit_review", "confidence": "medium", "reason": "tiny and tested",
@@ -790,7 +806,6 @@ class Reviews(OrchestratorCase):
         pr = self.poll()["o/r#5"]
         self.assertFalse(any(c[1].endswith("/reviews") for c in self.gh.calls))
         self.assertEqual(pr["cards"][0]["proposals"][0]["action"], "approve")
-
 
     def test_approving_from_a_card_records_the_review_before_the_next_poll(self):
         self.agent.answers["first-pass code review"] = {"summary": "Fine.", "proposals": [
@@ -805,9 +820,7 @@ class Reviews(OrchestratorCase):
 
     def test_re_review_without_a_review_worktree_makes_one(self):
         from shipyard.orchestrator import worktrees
-        review = {"databaseId": 9, "state": "CHANGES_REQUESTED", "submittedAt": "2026-10-19T00:00:00Z",
-                  "commit": {"oid": "old"}}
-        self.gh.put(pr_node(number=6, author="bob", requested=[VIEWER], my_review=review), "review-requested:@me")
+        self.gh.put(pr_node(number=6, author="bob", requested=[VIEWER], my_review=earlier_review()), "review-requested:@me")
         pr = self.poll()["o/r#6"]
         worktrees.review_worktree.assert_called()
         self.assertEqual(self.agent.runs[0]["cwd"], self.checkout)
@@ -817,15 +830,12 @@ class Reviews(OrchestratorCase):
         self.agent.answers = {"re-review": {"summary": "one left", "proposals": [
             {"action": "comment_unresolved", "confidence": "medium", "reason": "README", "payload": {"body": "Fix README"}},
             {"action": "approve", "confidence": "low", "reason": "minor", "payload": {"body": "ok"}}]}}
-        review = {"databaseId": 9, "state": "CHANGES_REQUESTED", "submittedAt": "2026-10-19T00:00:00Z",
-                  "commit": {"oid": "old"}}
-        self.gh.put(pr_node(number=6, author="bob", requested=[VIEWER], my_review=review), "review-requested:@me")
+        self.gh.put(pr_node(number=6, author="bob", requested=[VIEWER], my_review=earlier_review()), "review-requested:@me")
         pr = self.poll()["o/r#6"]
         method, path, body = self.gh.calls[-1]
         self.assertEqual((path, body.get("body")), ("/repos/o/r/pulls/6/reviews", "Fix README"))
         self.assertNotIn("event", body)
         self.assertEqual([p["action"] for p in pr["cards"][0]["proposals"]], ["finish_on_github"])
-
 
     def test_trusted_approve_only_from_re_review_and_without_agent_text(self):
         self.trust("approve_rereview", {"min_wait_minutes": 0})
@@ -836,9 +846,7 @@ class Reviews(OrchestratorCase):
         self.assertFalse(any(c[1].endswith("/reviews") for c in self.gh.calls))  # a first review stays manual
         self.agent.answers = {"re-review": {"summary": "all addressed", "proposals": [
             {"action": "approve", "confidence": "high", "reason": "threads fixed", "payload": {"body": "agent words"}}]}}
-        review = {"databaseId": 9, "state": "APPROVED", "submittedAt": "2026-10-19T00:00:00Z",
-                  "commit": {"oid": "old"}}
-        self.gh.put(pr_node(number=7, author="bob", requested=[VIEWER], my_review=review), "review-requested:@me")
+        self.gh.put(pr_node(number=7, author="bob", requested=[VIEWER], my_review=earlier_review("APPROVED")), "review-requested:@me")
         self.poll()
         posted = [c for c in self.gh.calls if c[1] == "/repos/o/r/pulls/7/reviews"]
         self.assertEqual(len(posted), 1)
@@ -855,42 +863,36 @@ class Reviews(OrchestratorCase):
         self.gh.compare = {"files": files}
         self.agent.answers = {"re-review": {"summary": "all addressed", "proposals": [
             {"action": "approve", "confidence": "high", "reason": "threads fixed"}]}}
-        review = {"databaseId": 9, "state": state, "submittedAt": "2026-10-19T00:00:00Z",
-                  "commit": {"oid": "old"}}
+        review = earlier_review(state)
         node = pr_node(number=7, author="bob", requested=[VIEWER], my_review=review)
         if state == "DISMISSED":
             node["timelineItems"]["nodes"].append({"__typename": "ReviewDismissedEvent",
                                                    "previousReviewState": dismissed_from, "review": {"databaseId": 9}})
         self.gh.put(node, "review-requested:@me")
         self.poll()
-        return any(c[1] == "/repos/o/r/pulls/7/reviews" for c in self.gh.calls)
+        return self.review_posted()
 
     def test_trusted_approve_fires_on_a_small_change(self):
         self.assertTrue(self.rereview_approval_posted(
             [{"filename": "a.py", "status": "modified", "additions": 20, "deletions": 10}]))
 
     def test_trusted_approve_waits_a_few_minutes_after_the_push(self):
-        files = [{"filename": "a.py", "status": "modified", "additions": 1, "deletions": 1}]
-        self.assertFalse(self.rereview_approval_posted(files, wait=3))
+        self.assertFalse(self.rereview_approval_posted(SMALL_CHANGE, wait=3))
         card = self.comp.db.cards("o/r#7", ("open",))[-1]
         self.assertIn("until", card["auto_wait"])
         self.comp.db._exec("UPDATE events SET at = '2000-01-01T00:00:00Z' WHERE key = 'o/r#7'")
         self.comp.db.update_card(card["id"], auto_wait={**card["auto_wait"], "until": "2000-01-01T00:03:00Z"})
         self.poll()
-        self.assertTrue(any(c[1] == "/repos/o/r/pulls/7/reviews" for c in self.gh.calls))
+        self.assertTrue(self.review_posted())
 
     def test_trusted_approve_holds_back_unless_you_approved_before(self):
-        self.assertFalse(self.rereview_approval_posted(
-            [{"filename": "a.py", "status": "modified", "additions": 1, "deletions": 1}], state="CHANGES_REQUESTED"))
+        self.assertFalse(self.rereview_approval_posted(SMALL_CHANGE, state="CHANGES_REQUESTED"))
 
     def test_trusted_approve_fires_after_changes_requested_when_turned_on(self):
-        self.assertTrue(self.rereview_approval_posted(
-            [{"filename": "a.py", "status": "modified", "additions": 1, "deletions": 1}],
-            state="CHANGES_REQUESTED", auto_approve=True))
+        self.assertTrue(self.rereview_approval_posted(SMALL_CHANGE, state="CHANGES_REQUESTED", auto_approve=True))
 
     def test_trusted_approve_holds_back_when_turned_off(self):
-        self.assertFalse(self.rereview_approval_posted(
-            [{"filename": "a.py", "status": "modified", "additions": 1, "deletions": 1}], auto_approve=False))
+        self.assertFalse(self.rereview_approval_posted(SMALL_CHANGE, auto_approve=False))
 
     def test_your_auto_approve_choice_beats_the_pre_review(self):
         self.agent.answers["first-pass code review"] = {"summary": "Fine.", "proposals": [],
@@ -922,7 +924,7 @@ class Reviews(OrchestratorCase):
     def test_a_rereview_that_does_not_approve_says_so_with_auto_approve_on(self):
         self.trust("approve_rereview")
         self.agent.answers = {"re-review": {"summary": "one thread left", "proposals": []}}
-        review = {"databaseId": 9, "state": "APPROVED", "submittedAt": "2026-10-19T00:00:00Z", "commit": {"oid": "old"}}
+        review = earlier_review("APPROVED")
         self.gh.put(pr_node(number=7, author="bob", requested=[VIEWER], my_review=review), "review-requested:@me")
         self.poll()
         card = self.comp.page_state()["prs"]["o/r#7"]["cards"][0]
@@ -931,11 +933,10 @@ class Reviews(OrchestratorCase):
     def test_trusted_approve_waits_for_a_request_when_the_re_review_was_unasked(self):
         self.trust("approve_rereview", {"min_wait_minutes": 0})
         self.comp.db.set_auto_approve("o/r#7", True, "you")
-        self.gh.compare = {"files": [{"filename": "a.py", "status": "modified", "additions": 1, "deletions": 1}]}
+        self.gh.compare = {"files": SMALL_CHANGE}
         self.agent.answers = {"re-review": {"summary": "all addressed", "proposals": [
             {"action": "approve", "confidence": "high", "reason": "threads fixed"}]}}
-        review = {"databaseId": 9, "state": "CHANGES_REQUESTED", "submittedAt": "2026-10-19T00:00:00Z",
-                  "commit": {"oid": "old"}}
+        review = earlier_review()
         thread = {"author": VIEWER, "body": "rename this"}
         self.gh.put(pr_node(number=7, author="bob", my_review=review, threads=[thread]), "reviewed-by:@me")
         self.poll()
@@ -943,16 +944,15 @@ class Reviews(OrchestratorCase):
         self.gh.put(pr_node(number=7, author="bob", my_review=review, threads=[{**thread, "replies": ["bob"]}],
                             updated="2026-10-21T10:00:00Z"), "reviewed-by:@me")
         self.poll()
-        self.assertFalse(any(c[1] == "/repos/o/r/pulls/7/reviews" for c in self.gh.calls))
+        self.assertFalse(self.review_posted())
         card = self.comp.page_state()["prs"]["o/r#7"]["cards"][0]
         self.assertEqual((card["pass"], card["auto_held"]), ("re_review", "the author hasn't asked you to look again"))
         self.comp.run_pass_now("o/r#7", "re_review")
         self.idle()
-        self.assertTrue(any(c[1] == "/repos/o/r/pulls/7/reviews" for c in self.gh.calls))
+        self.assertTrue(self.review_posted())
 
     def test_trusted_approve_fires_after_your_approval_was_dismissed(self):
-        small = [{"filename": "a.py", "status": "modified", "additions": 1, "deletions": 1}]
-        self.assertTrue(self.rereview_approval_posted(small, state="DISMISSED", dismissed_from="APPROVED"))
+        self.assertTrue(self.rereview_approval_posted(SMALL_CHANGE, state="DISMISSED", dismissed_from="APPROVED"))
 
     def test_trusted_approve_holds_back_on_a_large_change(self):
         self.assertFalse(self.rereview_approval_posted(
@@ -966,7 +966,7 @@ class Reviews(OrchestratorCase):
         self.trust("rerun_checks")
         self.agent.answers["re-review"] = {"summary": "flaky", "proposals": [
             {"action": "rerun_checks", "confidence": "high", "reason": "flaky"}]}
-        review = {"databaseId": 9, "state": "COMMENTED", "submittedAt": "2026-10-19T00:00:00Z", "commit": {"oid": "old"}}
+        review = earlier_review("COMMENTED")
         self.gh.put(pr_node(number=8, author="bob", requested=[VIEWER], my_review=review, ci="FAILURE",
                             contexts=[check_run("rspec", "FAILURE")]), "review-requested:@me")
         self.poll()
@@ -1096,9 +1096,6 @@ class PageRequests(OrchestratorCase):
             self.comp.do_action("o/r#404", "merge", {})
 
 
-if __name__ == "__main__":
-    unittest.main()
-
 
 class ReloadConfig(OrchestratorCase):
     def test_a_hand_edit_is_picked_up_and_a_bad_one_is_ignored(self):
@@ -1108,9 +1105,11 @@ class ReloadConfig(OrchestratorCase):
             self.comp.reload_config()
         self.assertFalse(self.comp.config["rules"]["merge"])
         with mock.patch("shipyard.orchestrator.config_mtime", return_value=2.0), \
-                mock.patch("shipyard.orchestrator.read_config", side_effect=ValueError("bad")):
+                mock.patch("shipyard.orchestrator.read_config", side_effect=ValueError("bad")), \
+                mock.patch("builtins.print") as warn:
             self.comp.reload_config()
         self.assertIs(self.comp.config, edited)
+        warn.assert_called_once_with("Warning: kept the previous config: bad")
 
 
 class Prune(OrchestratorCase):
@@ -1124,9 +1123,6 @@ class Prune(OrchestratorCase):
         for table in ("prs", "events", "cards", "passes", "activity"):
             self.assertEqual(db._rows(f"SELECT COUNT(*) AS n FROM {table}")[0]["n"], 0, table)
 
-    def test_pre_review_refuses_your_own_pr(self):
-        self.gh.put(pr_node(), "author:@me")
-        self.poll()
-        card = self.comp.run_pass_now("o/r#1", "pre_review")["card"]
-        self.idle()
-        self.assertIn("this one is yours", self.comp.db.card(card)["error"])
+
+if __name__ == "__main__":
+    unittest.main()
