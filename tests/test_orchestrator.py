@@ -404,6 +404,19 @@ class AfterAction(OrchestratorCase):
         self.assertEqual(self.gh.calls[-1][2]["head"], "bbb")
         self.assertEqual(self.comp.db.activity("o/r#1")[-1]["text"], "merged (squash)")
 
+    def test_merge_once_green_on_a_fork_approves_its_waiting_workflows_and_holds(self):
+        node = pr_node(author="fay", head="f1", ci=None, requested=[VIEWER])
+        node["isCrossRepository"] = True
+        self.gh.put(node, "review-requested:@me")
+        self.gh.awaiting_runs = [{"id": 77, "name": "CI", "event": "pull_request"}]
+        self.poll()
+        out = self.comp.do_action("o/r#1", "submit_draft_review", {"review_id": "R1", "event": "APPROVE", "merge": True})
+        self.assertTrue(out["held"])
+        self.assertIn(("POST", "/repos/o/r/actions/runs/77/approve", None), self.gh.calls)
+        self.assertFalse(any("AutoMerge" in str(c) or "mergePullRequest" in str(c) for c in self.gh.calls))
+        self.gh.awaiting_runs = []
+        self.assertEqual([s["kind"] for s in self.poll()["o/r#1"]["steps"]], ["merge_held"])
+
     def test_a_held_merge_stops_when_the_pr_changes(self):
         self.gh.put(self.held_bot_pr(ci="FAILURE", contexts=[check_run("test", "FAILURE")], requested=[VIEWER]),
                     "review-requested:@me")

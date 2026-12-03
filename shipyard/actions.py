@@ -276,13 +276,24 @@ def _merge_after_approval(gh, snap, payload):
 
 def approve(gh, snap, payload, ctx):
     _review(gh, snap, "APPROVE", (payload.get("body") or "").strip())
+    return _then_merge(gh, snap, payload, ctx, "approved")
+
+
+def _then_merge(gh, snap, payload, ctx, done):
     if not payload.get("merge"):
-        return "approved"
+        return done
     try:
-        return f"approved and {_merge_after_approval(gh, snap, payload)}"
+        # A fork's workflows that wait for approval haven't run, and with no required check
+        # GitHub would merge at once; approve them and hold the merge until they pass.
+        runs = ctx.get("approval_runs") or []
+        if runs:
+            approve_workflows(gh, snap, {"runs": [r["id"] for r in runs]}, ctx)
+            payload["approved_workflows"] = True
+            return f"{done}, approved the waiting workflows, and is {_hold_merge(payload)}"
+        return f"{done} and {_merge_after_approval(gh, snap, payload)}"
     except Exception as e:
         # The approval is already posted, so the card is done; Merge comes back as a next step.
-        return f"approved, but merging failed: {e}"
+        return f"{done}, but merging failed: {e}"
 
 
 def comment_unresolved(gh, snap, payload, ctx):
@@ -372,7 +383,8 @@ def submit_draft_review(gh, snap, payload, ctx):
     gh.graphql("mutation($id: ID!, $event: PullRequestReviewEvent!, $body: String) { submitPullRequestReview("
                "input: {pullRequestReviewId: $id, event: $event, body: $body}) { clientMutationId } }",
                {"id": payload["review_id"], "event": event, "body": (payload.get("body") or "").strip()})
-    return f"submitted your review: {REVIEW_EVENTS[event]}"
+    done = f"submitted your review: {REVIEW_EVENTS[event]}"
+    return _then_merge(gh, snap, payload, ctx, done) if event == "APPROVE" else done
 
 
 def push_merge(gh, snap, payload, ctx):
