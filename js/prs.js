@@ -248,7 +248,9 @@ export function isUnseen(pr) {
   return new Date(pr.updatedAt).getTime() > seenAt(pr);
 }
 
-export const fromOthers = (author) => !!author?.login && author.login !== state.viewer && author.__typename !== "Bot";
+// Machine accounts that act as bots are plain users to GitHub; their names give them away.
+export const isBot = (author) => author?.__typename === "Bot" || /bot$/i.test(author?.login || "");
+export const fromOthers = (author) => !!author?.login && author.login !== state.viewer && !isBot(author);
 
 // Someone else commented, or reviewed with a note, since you last opened the PR.
 export function hasUnreadComment(pr) {

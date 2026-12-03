@@ -3,7 +3,7 @@ import { $, saveStoredSet, state, storedSet } from "./base.js";
 import { AGENT_ICONS, agoSpan, BACK_ICON, busy, CLOSE_ICON, DEFAULT_AGENT_ICON, esc, fmtCode, GITHUB_ICON, LANE_CHEVRON, showError } from "./html.js";
 import { apiCall, apiGet, apiJson, apiPost, automationHeld, saveSetting, worktreeFor } from "./server.js";
 import { applyServerPrs, prKey } from "./data.js";
-import { agentName, serverPr, serverSteps, failingChecks, findPr, fromOthers, isReviewPr, markMerged, markSeen, markRequested, markReviewed, REVIEW_STATES, rollupState, stageOf } from "./prs.js";
+import { agentName, serverPr, serverSteps, failingChecks, findPr, fromOthers, isBot, isReviewPr, markMerged, markSeen, markRequested, markReviewed, REVIEW_STATES, rollupState, stageOf } from "./prs.js";
 import { agentUrl, ciLook, openAgent, openCheckoutButton, openInApp, render } from "./board.js";
 
 // One component whose sections appear when the server is connected, like the
@@ -552,12 +552,12 @@ function conversation(data) {
     return last ? [{ ...last, at: last.createdAt, where: `${t.path}${t.line ? `:${t.line}` : ""}`,
       rootId: t.root?.nodes?.[0]?.databaseId, settled: !fromOthers(nodes.at(-1).author) }] : [];
   });
-  return [...comments, ...reviews, ...threads].filter((c) => c.at && c.author?.__typename !== "Bot").sort((a, b) => a.at.localeCompare(b.at));
+  return [...comments, ...reviews, ...threads].filter((c) => c.at && !isBot(c.author)).sort((a, b) => a.at.localeCompare(b.at));
 }
 
 function commentHtml(c, full) {
   const field = `cv-${c.id}`;
-  const body = c.body || "";
+  const body = (c.body || "").replace(/<!--[\s\S]*?-->/g, "").trim();
   const long = body.length > LONG_COMMENT && !longOpen.has(c.id);
   const mine = !fromOthers(c.author);
   const reply = replying.has(c.id)
