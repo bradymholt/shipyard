@@ -263,14 +263,14 @@ function draftCommentsHtml(pr) {
 const EVENT_LABELS = { COMMENT: "Comment", APPROVE: "Approve", REQUEST_CHANGES: "Request changes" };
 
 // The draft's summary and verdict, starting from what the pre-review recommended; submitting finishes the card.
-function submitDraftHtml(card, p, review, extra) {
+function submitDraftHtml(card, p, review) {
   const field = `ds-${review.id}`;
   const event = drafts.get(`${field}-event`) || p.payload?.event || "COMMENT";
   return `<div class="dc"><div class="nc-snippet-where">Summary</div>${textField(field, review.body)}
     <div class="nc-actions"><select data-field="${esc(field)}-event" aria-label="Verdict">${Object.entries(EVENT_LABELS).map(([e, label]) =>
       `<option value="${e}"${e === event ? " selected" : ""}>${label}</option>`).join("")}</select>
       <button type="button" class="nc-run primary" data-pr-action="submit_draft_review" data-review-id="${esc(review.id)}"
-        data-field="${esc(field)}" data-done-card="${card.id}">Submit review</button>${extra}</div></div>`;
+        data-field="${esc(field)}" data-done-card="${card.id}">Submit review</button></div></div>`;
 }
 
 function proposalHtml(pr, card, p, i, bare = false, lead = false) {
@@ -281,12 +281,12 @@ function proposalHtml(pr, card, p, i, bare = false, lead = false) {
     const drafted = p.payload?.error ? esc(p.payload.error)
       : `Drafted on GitHub as a pending review with ${n ? `${n} comment${n === 1 ? "" : "s"}` : "only a summary"}, visible only to you. `
         + (review ? "Edit it here, then submit." : "Edit it there, then submit.");
-    const github = (cls) => `<a class="btn-link${cls}" href="${esc(`${pr.url}/files`)}" target="_blank" rel="noopener">Finish review on GitHub</a>`;
+    const github = `<a class="btn-link primary" href="${esc(`${pr.url}/files`)}" target="_blank" rel="noopener">Finish review on GitHub</a>`;
     return `
     <div class="nc-proposal">
       <p class="nc-reason">${drafted}</p>
       ${n && !p.payload?.error ? draftCommentsHtml(pr) : ""}
-      ${review ? submitDraftHtml(card, p, review, github("")) : `<div class="nc-actions">${github(" primary")}</div>`}
+      ${review ? submitDraftHtml(card, p, review) : `<div class="nc-actions">${github}</div>`}
     </div>`;
   }
   const field = `c${card.id}-${i}`;

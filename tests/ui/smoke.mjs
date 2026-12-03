@@ -270,8 +270,8 @@ try {
   check(await page.locator('.card[data-key="o/r#204"]').count() === 0, "a comment-only review doesn't add the PR to Reviews");
   check(await page.locator('.card[data-key="o/r#205"]').count() === 1, "a comment-only review that answered your review request keeps the PR on Reviews");
   await page.locator('.card[data-key="o/r#201"] .next-row').click();
-  await page.waitForSelector('#sidebar a.btn-link:has-text("Finish review on GitHub")');
-  check((await sb.locator('a.btn-link:has-text("Finish review on GitHub")').getAttribute("href")).endsWith("/files"), "pre-review drafts on GitHub and links to the diff");
+  await page.waitForSelector('#sidebar [data-pr-action="submit_draft_review"]');
+  check(await sb.locator('a.btn-link:has-text("Finish review on GitHub")').count() === 0, "a draft Shipyard can show is finished here, with no GitHub button");
   check(await sb.locator('.next-card :text("Continue in")').count() === 0, "a review card has no Continue button");
   await sb.locator("#sidebar .dc textarea, .dc textarea").first().waitFor({ timeout: 5000 }).catch(() => {});
   check(await sb.locator('textarea[data-field^="dc-"]').count() === 2 && await sb.locator(".dc-code .hl").first().textContent().then((t) => t.includes("return [w.lower()")),
