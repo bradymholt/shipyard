@@ -509,7 +509,7 @@ try {
   await narrow.page.waitForSelector("#sidebar .sb-title");
   const settled = () => narrow.page.waitForFunction(() => {
     const r = document.querySelector("#sidebar").getBoundingClientRect();
-    const wide = Math.min(880, innerWidth - 4 * parseFloat(getComputedStyle(document.documentElement).fontSize));
+    const wide = Math.min(704, innerWidth - 4 * parseFloat(getComputedStyle(document.documentElement).fontSize));
     return r.right === innerWidth && (innerWidth > 900 ? r.width === wide : r.left === 0);
   });
   await settled();
