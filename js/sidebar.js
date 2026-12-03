@@ -2,7 +2,7 @@
 import { $, saveStoredSet, state, storedSet } from "./base.js";
 import { AGENT_ICONS, agoSpan, BACK_ICON, busy, clip, CLOSE_ICON, DEFAULT_AGENT_ICON, esc, fmtCode, GITHUB_ICON, showError, timeAgo } from "./html.js";
 import { apiCall, apiGet, apiJson, apiPost, automationHeld, saveSetting, worktreeFor } from "./server.js";
-import { prKey } from "./data.js";
+import { applyServerPrs, prKey } from "./data.js";
 import { agentName, serverPr, serverSteps, failingChecks, findPr, isReviewPr, markMerged, markSeen, markRequested, markReviewed, REVIEW_STATES, rollupState, stageOf } from "./prs.js";
 import { agentUrl, ciLook, openAgent, openCheckoutButton, openInApp, render } from "./board.js";
 
@@ -740,33 +740,48 @@ $("#sidebar").addEventListener("click", async (e) => {
     if (action === "approve" && field) payload.merge = !!$(`#sidebar [data-merge-on-approve="${field}"]`)?.checked;
     if (btn.dataset.reviewers) payload.reviewers = btn.dataset.reviewers.split(",");
     if (btn.dataset.method) payload.method = btn.dataset.method;
+    const cp = pr && serverPr(pr);
+    const cards = cp?.cards;
+    const card = (cards || []).find((c) => String(c.id) === (btn.dataset.card || btn.dataset.doneCard));
+    const reviewState = REVIEW_STATES[action === "submit_review" || action === "submit_draft_review" ? payload.event : action];
+    // GitHub's data catches up in a second or two; show the result now.
+    const show = () => {
+      if (!pr) return;
+      if (action === "rerequest_review") markRequested(pr, payload.reviewers || card?.payload?.reviewers);
+      if (reviewState) markReviewed(pr, reviewState);
+      if (action === "mark_ready") pr.isDraft = false;
+      if (action === "enable_auto_merge") pr.autoMergeRequest = { enabledAt: new Date().toISOString() };
+      if (card) cp.cards = cards.filter((c) => c !== card);
+    };
     const finishing = FINISHING[action] && key;
     if (finishing) {
       if (inFlight.has(key)) return;
       inFlight.add(key);
+      show();
       closeSidebar();
     }
     const title = finishing ? `Couldn't ${FINISHING[action]} on ${key}` : undefined;
     const reopen = finishing ? { label: "Reopen", run: () => openSidebar(key) } : null;
     return busy(finishing ? null : btn, async () => {
-      const data = btn.dataset.prAction
-        ? await apiCall(`api/pr-action?key=${encodeURIComponent(key)}&action=${encodeURIComponent(action)}${btn.dataset.doneCard ? `&card=${encodeURIComponent(btn.dataset.doneCard)}` : ""}`, { payload })
-        : await apiCall(`api/card-action?card=${btn.dataset.card}&index=${btn.dataset.index}`, { payload });
+      let data;
+      try {
+        data = btn.dataset.prAction
+          ? await apiCall(`api/pr-action?key=${encodeURIComponent(key)}&action=${encodeURIComponent(action)}${btn.dataset.doneCard ? `&card=${encodeURIComponent(btn.dataset.doneCard)}` : ""}`, { payload })
+          : await apiCall(`api/card-action?card=${btn.dataset.card}&index=${btn.dataset.index}`, { payload });
+      } catch (err) {
+        if (finishing) {
+          if (cp) cp.cards = cards;
+          applyServerPrs();
+          render();
+        }
+        throw err;
+      }
       if (data?.queued) return;
       if (data?.warning) showError(data.warning, "Not merged");
       if (field) drafts.delete(field);
-      // The server's update and GitHub's catch up in a second or two; show the result now.
-      const cp = pr && serverPr(pr);
-      const cardId = btn.dataset.card || btn.dataset.doneCard;
-      const card = (cp?.cards || []).find((c) => String(c.id) === cardId);
-      if (action === "rerequest_review") markRequested(pr, payload.reviewers || card?.payload?.reviewers);
-      const reviewState = REVIEW_STATES[action === "submit_review" || action === "submit_draft_review" ? payload.event : action];
-      if (reviewState && pr) markReviewed(pr, reviewState);
-      const merged = action === "merge" || data?.merged === "merged";
-      if (merged && pr) markMerged(pr);
-      if (action === "mark_ready" && pr) pr.isDraft = false;
-      if ((action === "enable_auto_merge" || data?.merged === "auto_merge") && pr) pr.autoMergeRequest = { enabledAt: new Date().toISOString() };
-      if (card) cp.cards = cp.cards.filter((c) => c !== card);
+      if (!finishing) show();
+      if ((action === "merge" || data?.merged === "merged") && pr) markMerged(pr);
+      if (data?.merged === "auto_merge" && pr) pr.autoMergeRequest = { enabledAt: new Date().toISOString() };
       if (action === "edit_draft_comment" || action === "delete_draft_comment" || action === "submit_draft_review") updateDraft(key, action, payload);
       if (action === "submit_draft_review") {
         drafts.delete(`${field}-event`);
