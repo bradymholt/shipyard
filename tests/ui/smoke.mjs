@@ -237,6 +237,18 @@ try {
   await del.click();
   await page.waitForFunction(() => !document.querySelector('#sidebar textarea[data-field="dr-PRC2"]'), null, { timeout: 5000 }).catch(() => {});
   check(await sb.locator('textarea[data-field="dr-PRC2"]').count() === 0, "a confirmed Delete removes the comment");
+  await sb.locator("[data-start-pick]").click();
+  await sb.locator("select[data-pick-file]").waitFor();
+  check(await sb.locator("select[data-pick-file] option").count() === 2, "the line picker lists changed files that have a diff");
+  await sb.locator("select[data-pick-file]").selectOption("webhooks.py");
+  await sb.locator('[data-pick-line="RIGHT:12"]').click();
+  await sb.locator(".dr-form textarea").fill("Is 2 seconds enough?");
+  if (shots) await page.screenshot({ path: `${shots}/sidebar-line-comment.png` });
+  await sb.locator('[data-pr-action="add_draft_comment"][data-line="12"][data-side="RIGHT"]').click();
+  await page.waitForFunction(() => [...document.querySelectorAll('#sidebar textarea[data-field^="dr-"]')].some((t) => t.value === "Is 2 seconds enough?"),
+    null, { timeout: 5000 }).catch(() => {});
+  check(await sb.locator('textarea[data-field^="dr-"]').evaluateAll((ts) => ts.some((t) => t.value === "Is 2 seconds enough?"))
+    && await sb.locator(".dr-form").count() === 0, "picking a line and adding a comment puts it in the draft review");
   await sb.locator('select[data-field="drs-PRR1-event"]').selectOption("REQUEST_CHANGES");
   await sb.locator('[data-pr-action="submit_draft_review"]').click();
   await page.waitForFunction(() => !document.querySelector('#sidebar .sb-rail [data-section="draft"]'), null, { timeout: 5000 }).catch(() => {});
