@@ -184,11 +184,6 @@ try {
   const opened = page.waitForResponse((r) => r.url().includes("/api/agent-session"));
   await sb.locator("button.wt-agent[data-agent-start]").click();
   check((await (await opened).json()).session === "s-open", "the header's agent button opens the PR's pinned session");
-  await page.waitForSelector("#sidebar .sb-activity li");
-  check(await sb.locator(".sb-activity .act-shipyard").count() > 0, "Activity includes Shipyard's own actions");
-  const timeline = await page.waitForFunction(() => document.querySelector("#sidebar .sb-activity")?.textContent.includes("Retry failed deliveries"),
-    null, { timeout: 5000 }).then(() => true, () => false);
-  check(timeline, "Activity includes the PR's GitHub timeline, read through the server");
   if (shots) await page.screenshot({ path: `${shots}/sidebar-feedback.png` });
 
   const respond = await sb.locator('a.btn-link:has-text("Address in")').getAttribute("href");

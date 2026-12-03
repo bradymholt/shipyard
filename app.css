@@ -749,10 +749,6 @@ body.sidebar-open #sidebar { transform: none; visibility: visible; }
   color: var(--fg); padding: 0.1875rem 0.625rem; font: 500 0.75rem var(--sans); white-space: nowrap;
 }
 .btn-link:hover { background: var(--btn-hover); color: var(--fg); text-decoration: none; }
-.sb-activity { list-style: none; margin: 0; padding: 0; font-size: 0.75rem; }
-.sb-activity li { display: flex; gap: 0.5rem; padding: 0.1875rem 0; border-bottom: 1px solid var(--border-soft); }
-.sb-activity .act-when { flex: none; width: 5.75rem; color: var(--fg-muted); font: 500 0.6875rem var(--sans); }
-.sb-activity .act-shipyard { color: var(--claude-text); font-weight: 600; }
 .server-err { color: var(--red-text); }
 
 @media (max-width: 700px) {

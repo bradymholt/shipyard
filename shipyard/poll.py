@@ -146,20 +146,6 @@ TIMELINE_QUERY = """
 query($id: ID!) { node(id: $id) { ... on PullRequest {
   pendingReviews: reviews(first: 5, states: [PENDING]) { nodes { id body author { login }
     comments(first: 100) { nodes { id body path line startLine originalLine outdated diffHunk } } } }
-  timelineItems(last: 30, itemTypes: [PULL_REQUEST_COMMIT, PULL_REQUEST_REVIEW, REVIEW_REQUESTED_EVENT,
-      ISSUE_COMMENT, READY_FOR_REVIEW_EVENT, CONVERT_TO_DRAFT_EVENT, MERGED_EVENT,
-      HEAD_REF_FORCE_PUSHED_EVENT, REVIEW_DISMISSED_EVENT]) { nodes {
-    __typename
-    ... on PullRequestCommit { commit { messageHeadline committedDate author { user { login } name } } }
-    ... on PullRequestReview { state submittedAt author { login } }
-    ... on ReviewRequestedEvent { createdAt actor { login } requestedReviewer { ... on User { login } ... on Bot { login } ... on Team { name } } }
-    ... on IssueComment { createdAt author { login } }
-    ... on ReadyForReviewEvent { createdAt actor { login } }
-    ... on ConvertToDraftEvent { createdAt actor { login } }
-    ... on MergedEvent { createdAt actor { login } }
-    ... on HeadRefForcePushedEvent { createdAt actor { login } }
-    ... on ReviewDismissedEvent { createdAt actor { login } }
-  } }
 } } }"""
 
 BASE_CHECKS_QUERY = """

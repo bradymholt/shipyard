@@ -38,20 +38,10 @@ def pr(number, title, **kw):
 
 
 class ReadmeGitHub(DemoGitHub):
-    timelines = {}
-
     def graphql(self, query, variables=None):
         if "node(id:" in query:
-            return {"node": {"timelineItems": {"nodes": self.timelines.get((variables or {}).get("id"), [])}}}
+            return {"node": {"pendingReviews": {"nodes": []}}}
         return super().graphql(query, variables)
-
-
-def commit(headline, **kw):
-    return {"__typename": "PullRequestCommit", "commit": {"messageHeadline": headline, "committedDate": ago(**kw)}}
-
-
-def review(state, login, **kw):
-    return {"__typename": "PullRequestReview", "state": state, "submittedAt": ago(**kw), "author": {"login": login}}
 
 
 def main():
@@ -112,15 +102,6 @@ def main():
         pr(407, "Add gift card balance lookup", author="dchen", state="MERGED", merged_at=ago(hours=26),
            my_review=approved(ago(hours=28), "h407")),
     ]
-    gh.timelines = {
-        webhook["id"]: [commit("Retry failed deliveries with exponential backoff", hours=5),
-                        review("CHANGES_REQUESTED", "kfisher", hours=2)],
-        ci["id"]: [commit("Cache vendor/bundle between CI runs", hours=3)],
-        search["id"]: [commit("Add trigram index for product names", hours=6),
-                       commit("Rank fuzzy matches by similarity", hours=4)],
-        export["id"]: [review("CHANGES_REQUESTED", ME, days=1), commit("Handle an empty export", hours=5)],
-    }
-
     sessions = {"webhook-retry": ("s-webhook", ["Retry failed webhook deliveries", "make the backoff exponential",
                                                 "open the PR"]),
                 "ci-bundle-cache": ("s-ci", ["Cache bundle install in CI", "open the PR"])}
