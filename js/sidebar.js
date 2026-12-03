@@ -1,6 +1,6 @@
 // The PR sidebar: next steps, proposals, and the conversation.
 import { $, saveStoredSet, state, storedSet } from "./base.js";
-import { AGENT_ICONS, agoSpan, BACK_ICON, busy, CLOSE_ICON, DEFAULT_AGENT_ICON, esc, fmtCode, GITHUB_ICON, LANE_CHEVRON, showError } from "./html.js";
+import { AGENT_ICONS, agoSpan, BACK_ICON, busy, CLOSE_ICON, DEFAULT_AGENT_ICON, esc, fmtCode, fmtMarkdown, GITHUB_ICON, LANE_CHEVRON, showError } from "./html.js";
 import { apiCall, apiGet, apiJson, apiPost, automationHeld, saveSetting, worktreeFor } from "./server.js";
 import { applyServerPrs, prKey } from "./data.js";
 import { agentName, serverPr, serverSteps, failingChecks, findPr, fromOthers, isBot, isReviewPr, markMerged, markSeen, markRequested, markReviewed, REVIEW_STATES, rollupState, stageOf } from "./prs.js";
@@ -565,12 +565,13 @@ function commentHtml(c, full) {
         <button type="button" class="nc-run primary" data-pr-action="post_reply" data-field="${esc(field)}" data-reply-to="${esc(c.id)}"${c.where ? ` data-comment-id="${esc(c.rootId)}"` : ""}>Post</button>
         <button type="button" class="nc-quiet" data-cv-cancel="${esc(c.id)}">Cancel</button></div>`
     : answered.has(c.id) ? (full ? "" : `<div class="cv-reply"><div class="cv-meta"><strong>You</strong><span>replied · answered</span></div>
-        <div class="cv-body">${fmtCode(answered.get(c.id))}</div></div>`)
+        <div class="cv-body">${fmtMarkdown(answered.get(c.id))}</div></div>`)
     : mine ? "" : `<div class="nc-actions"><button type="button" data-cv-reply="${esc(c.id)}">Reply</button></div>`;
   return `<div class="cv-item${mine ? " mine" : ""}${answered.has(c.id) ? " answered" : ""}">
     <div class="cv-meta">${c.author.avatarUrl ? `<img src="${esc(c.author.avatarUrl)}" alt="">` : ""}<strong>${esc(c.author.login)}</strong>
-      ${c.verb ? `<span>${esc(c.verb)}</span>` : ""}${c.where ? `<span>on <code>${esc(c.where)}</code></span>` : ""}<a href="${esc(c.url || "")}" target="_blank" rel="noopener">${agoSpan(c.at)}</a></div>
-    ${body.trim() ? `<div class="cv-body">${fmtCode(long ? `${body.slice(0, LONG_COMMENT)}…` : body)}</div>` : ""}
+      ${c.verb ? `<span>${esc(c.verb)}</span>` : ""}<a href="${esc(c.url || "")}" target="_blank" rel="noopener">${agoSpan(c.at)}</a></div>
+    ${c.where ? `<div class="cv-where">on <code>${esc(c.where)}</code></div>` : ""}
+    ${body.trim() ? `<div class="cv-body">${fmtMarkdown(long ? `${body.slice(0, LONG_COMMENT)}…` : body)}</div>` : ""}
     ${long ? `<button type="button" class="cv-more" data-cv-more="${esc(c.id)}">Show all</button>` : ""}
     ${reply}</div>`;
 }
