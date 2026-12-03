@@ -281,11 +281,21 @@ function draftCommentsHtml(pr) {
 const EVENT_LABELS = { COMMENT: "Comment", APPROVE: "Approve", REQUEST_CHANGES: "Request changes" };
 
 // The draft's summary and verdict, starting from what the pre-review recommended; submitting finishes the card.
-function submitDraftHtml(card, p, review) {
+// Approving can merge too where the merge is yours: a bot's PR, or one in your own account's repo.
+function mergeCheckHtml(pr, field) {
+  const owner = (pr.repository?.nameWithOwner || "").split("/")[0].toLowerCase();
+  if (pr.autoMergeRequest || (pr.author?.__typename !== "Bot" && owner !== (state.viewer || "").toLowerCase())) return "";
+  const gated = serverSteps(pr).some((s) => s.kind === "approve_workflows");
+  return `<label class="nc-check" title="${gated ? "Also approves the waiting workflows, and merges once their checks pass."
+    : "Turns auto-merge on with the approval, or merges right away when GitHub has nothing left to wait for. When a check GitHub doesn't require is failing or running, Shipyard merges once it passes."}">
+      <input type="checkbox" data-merge-on-approve="${esc(field)}"${mergeOnApprove() ? " checked" : ""}> Merge once green${gated ? ", after approving the waiting workflows" : ""}</label>`;
+}
+
+function submitDraftHtml(pr, card, p, review) {
   const field = `ds-${review.id}`;
   const event = drafts.get(`${field}-event`) || p.payload?.event || "COMMENT";
   return `<div class="dc"><div class="nc-snippet-where">Summary</div>${textField(field, review.body)}
-    <div class="nc-actions"><select data-field="${esc(field)}-event" aria-label="Verdict">${Object.entries(EVENT_LABELS).map(([e, label]) =>
+    ${event === "APPROVE" ? mergeCheckHtml(pr, field) : ""}<div class="nc-actions"><select data-field="${esc(field)}-event" aria-label="Verdict">${Object.entries(EVENT_LABELS).map(([e, label]) =>
       `<option value="${e}"${e === event ? " selected" : ""}>${label}</option>`).join("")}</select>
       <button type="button" class="nc-run primary" data-pr-action="submit_draft_review" data-review-id="${esc(review.id)}"
         data-field="${esc(field)}" data-done-card="${card.id}">Submit review</button></div></div>`;
@@ -304,7 +314,7 @@ function proposalHtml(pr, card, p, i, bare = false, lead = false) {
     <div class="nc-proposal">
       <p class="nc-reason">${drafted}</p>
       ${n && !p.payload?.error ? draftCommentsHtml(pr) : ""}
-      ${review ? submitDraftHtml(card, p, review) : `<div class="nc-actions">${github}</div>`}
+      ${review ? submitDraftHtml(pr, card, p, review) : `<div class="nc-actions">${github}</div>`}
     </div>`;
   }
   const field = `c${card.id}-${i}`;
@@ -319,10 +329,7 @@ function proposalHtml(pr, card, p, i, bare = false, lead = false) {
     body += `<div class="nc-pills">${state.approveReplies.map((r) => `<button type="button" class="nc-pill" data-fill="${esc(field)}" data-text="${esc(r)}">${esc(r)}</button>`).join("")}</div>`;
   }
   if (TEXT_ACTIONS.has(p.action)) body += textField(field, p.payload?.body);
-  if (p.action === "approve" && !pr.autoMergeRequest && pr.author?.__typename === "Bot") {
-    body += `<label class="nc-check" title="Turns auto-merge on with the approval, or merges right away when GitHub has nothing left to wait for. When a check GitHub doesn't require is failing or running, Shipyard merges once it passes.">
-      <input type="checkbox" data-merge-on-approve="${field}"${mergeOnApprove() ? " checked" : ""}> Merge once green</label>`;
-  }
+  if (p.action === "approve") body += mergeCheckHtml(pr, field);
   if (p.action === "submit_review") {
     const event = drafts.get(`${field}-event`) || p.payload?.event || "COMMENT";
     body += `<div class="nc-actions"><select data-field="${field}-event">${["COMMENT", "APPROVE", "REQUEST_CHANGES"].map((e) =>
@@ -671,6 +678,7 @@ $("#sidebar").addEventListener("input", (e) => {
 $("#sidebar").addEventListener("change", async (e) => {
   const t = e.target;
   if (t.dataset.field) drafts.set(t.dataset.field, t.value);
+  if (t.dataset.field?.endsWith("-event")) renderSidebar();
   if (t.dataset.snooze !== undefined && t.value !== "") {
     const hours = Number(t.value) || null;
     await busy(null, () => apiCall(`api/snooze?key=${encodeURIComponent(t.dataset.snooze)}`, { hours }));
@@ -770,7 +778,7 @@ $("#sidebar").addEventListener("click", async (e) => {
     if (action === "submit_review" || action === "submit_draft_review") payload.event = fieldValue(`${field}-event`) || "COMMENT";
     if (btn.dataset.reviewId) payload.review_id = btn.dataset.reviewId;
     if (btn.dataset.commentId) payload.comment_id = btn.dataset.commentId;
-    if (action === "approve" && field) payload.merge = !!$(`#sidebar [data-merge-on-approve="${field}"]`)?.checked;
+    if ((action === "approve" || payload.event === "APPROVE") && field) payload.merge = !!$(`#sidebar [data-merge-on-approve="${field}"]`)?.checked;
     if (btn.dataset.reviewers) payload.reviewers = btn.dataset.reviewers.split(",");
     if (btn.dataset.runs) payload.runs = btn.dataset.runs.split(",");
     if (btn.dataset.method) payload.method = btn.dataset.method;

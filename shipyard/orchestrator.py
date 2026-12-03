@@ -999,7 +999,7 @@ class Orchestrator:
 
     def action_context(self, snap):
         wt = self.worktree_for(snap)
-        return {"worktree": wt if snap["mine"] else None, "roots": self.roots}
+        return {"worktree": wt if snap["mine"] else None, "roots": self.roots, "approval_runs": self.approval_runs(snap)}
 
     # ---------- page requests
     def snapshot_or_error(self, key):
@@ -1022,7 +1022,7 @@ class Orchestrator:
             return self.queue_rerun(snap, card_id, e.runs)
         if action == "update_branch":
             self.stacks.pop(key, None)
-        if action == "approve_workflows":
+        if action == "approve_workflows" or payload.get("approved_workflows"):
             self.approvals.pop((snap["repo"], snap.get("head")), None)
         if action == "rerequest_review":
             # Next steps come from the snapshot, so record the request before the poll sees it.
