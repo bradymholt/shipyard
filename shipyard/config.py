@@ -18,8 +18,7 @@ rule and trust settings that decide what the server does on its own.
         "url": "claude://resume?session={session}",
         "command": ["open", "claude://resume?session={session}"]
       },                       // (each "sessions" brings its own defaults for the rest)
-      "rules": { "address_feedback": { "prompt": "/pr-review-respond {url} (branch {branch})" },
-                 "nudge": { "after_hours": 24 }, "passes": { "ci_failed": "ask" } },
+      "rules": { "nudge": { "after_hours": 24 }, "passes": { "ci_failed": "ask" } },
       "auto": { "rerun_checks": { "when": "confidence >= high", "max_per_pr": 2 } },
       "views": ["acme", "me/tools, acme/web"],  // the page's views: repos, orgs, or
                                                 // users; the settings page edits these
@@ -81,8 +80,8 @@ AGENT_DEFAULTS = {
 # What each rule does is code in rules.py; whether and when it fires is config. A rule
 # set to false shows no chip and runs no pass. Thresholds take their window here.
 RULE_DEFAULTS = {
-    "address_feedback": {"prompt": "Address the review feedback on {url} (branch {branch})"},
-    "resolve_conflicts": {"prompt": "Merge {base} into {branch} and resolve the conflicts on {url}"},
+    "address_feedback": True,
+    "resolve_conflicts": True,
     "update_stack": True,
     "fix_ci": True,
     "merge": True,
@@ -103,7 +102,8 @@ RULE_DEFAULTS = {
     "instructions": {},  # per pass, added to its prompt
 }
 RULE_THRESHOLDS = {"nudge": "after_hours", "ask_rereview": "after_hours"}
-RULE_PROMPTS = {"address_feedback", "resolve_conflicts"}
+# Rules that once took a {"prompt"}; a config that still sets one means the rule is on.
+RETIRED_PROMPTS = {"address_feedback", "resolve_conflicts"}
 PASS_MODES = ("auto", "ask", False)
 
 # Trust flags: every action type starts manual. "when" sets the confidence an
@@ -218,15 +218,8 @@ def validate_rules(raw):
             if any(not isinstance(text, str) for text in value.values()):
                 raise ValueError('rules "instructions" must map each pass to a string')
             rules[name] = dict(value)
-        elif name in RULE_PROMPTS:
-            if value is True:
-                value = default
-            if value is not False:
-                if (not isinstance(value, dict) or set(value) - {"prompt"} or
-                        not isinstance(value.get("prompt", ""), str) or not value.get("prompt", "x").strip()):
-                    raise ValueError(f'rule "{name}" must be true, false or {{"prompt": a non-empty string}}')
-                value = {**default, **value}
-            rules[name] = value
+        elif name in RETIRED_PROMPTS and isinstance(value, dict) and not set(value) - {"prompt"}:
+            rules[name] = True
         elif name in RULE_THRESHOLDS:
             key = RULE_THRESHOLDS[name]
             if value is True:

@@ -144,7 +144,7 @@ When a checkout has a recent coding-agent session, a second icon next to the ope
 }
 ```
 
-`sessions` picks where to look for transcripts: `claude-code` reads `~/.claude/projects/`, and `codex` reads `~/.codex/sessions/`. Each brings its own defaults for the other settings, so `"agent": {"sessions": "codex"}` alone is enough: Codex has no resume URL, so its default runs a command that opens Terminal in the checkout and runs `codex resume` there (macOS). The server matches sessions to checkouts by working directory and uses the most recently written one. `mode` works as it does for the launcher; `{session}` is the session id and `{path}` the checkout path. The **Address** and **Resolve** buttons open the same session, with the rule's prompt copied to paste in. Set `"agent": null` to hide the icon.
+`sessions` picks where to look for transcripts: `claude-code` reads `~/.claude/projects/`, and `codex` reads `~/.codex/sessions/`. Each brings its own defaults for the other settings, so `"agent": {"sessions": "codex"}` alone is enough: Codex has no resume URL, so its default runs a command that opens Terminal in the checkout and runs `codex resume` there (macOS). The server matches sessions to checkouts by working directory and uses the most recently written one. `mode` works as it does for the launcher; `{session}` is the session id and `{path}` the checkout path. The **Address** and **Resolve** buttons open the same session. Set `"agent": null` to hide the icon.
 
 ### Next actions and the sidebar
 
@@ -165,7 +165,6 @@ What each rule does is code; whether and when it fires is config, under `rules` 
   "rules": {
     "nudge": { "after_hours": 48 },
     "merge": false,
-    "address_feedback": { "prompt": "/pr-review-respond {url} (branch {branch})" },
     "passes": { "feedback": "auto", "re_review": "ask" },
     "instructions": { "ci_failed": "Specs under spec/system are often flaky; prefer a re-run there." }
   },
@@ -184,9 +183,9 @@ Most rules gate one next step. Set a rule to `false` to drop its step and any pa
 
 | Rule | What it does | Options |
 |---|---|---|
-| `address_feedback` | Address feedback when a reviewer is waiting on you; Reply to approval when an approval asks for something | `prompt` |
+| `address_feedback` | Address feedback when a reviewer is waiting on you; Reply to approval when an approval asks for something | |
 | `rerequest_review` | Re-request review once you've pushed or replied after feedback | |
-| `resolve_conflicts` | Resolve conflicts when your PR conflicts with its base | `prompt` |
+| `resolve_conflicts` | Resolve conflicts when your PR conflicts with its base | |
 | `update_stack` | Update from a stacked parent whose branch has commits yours doesn't: merge or rebase on GitHub | |
 | `fix_ci` | Fix CI when checks fail | |
 | `queue_rerun` | A re-run pressed while the workflow run is still going waits for it to finish, since GitHub can't re-run jobs until then | |
@@ -197,8 +196,6 @@ Most rules gate one next step. Set a rule to `false` to drop its step and any pa
 | `nudge` | Nudge a reviewer who has sat on your PR | `after_hours` (24) |
 | `ask_rereview` | Move a PR you reviewed back to To review when the author updated it and then left it without asking you back | `after_hours` (24) |
 | `image_sign_off` | An approval whose comment is only an image (a GIF, say) needs no reply | |
-
-The two `prompt` rules hand the work to a new agent session instead of a pass: the card's **Address** or **Resolve** button opens one with the prompt typed in, so a skill of yours can take it from there. Placeholders are `{url}`, `{repo}`, `{number}`, `{branch}`, and `{base}` for conflicts. The defaults are `Address the review feedback on {url} (branch {branch})` and `Merge {base} into {branch} and resolve the conflicts on {url}`. The session starts from the repository, not the PR's checkout, so the prompt names the branch to work on.
 
 #### Passes
 
