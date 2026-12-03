@@ -362,6 +362,19 @@ def delete_draft_comment(gh, snap, payload, ctx):
     return "deleted a comment from your draft review"
 
 
+REVIEW_EVENTS = {"COMMENT": "commented", "APPROVE": "approved", "REQUEST_CHANGES": "requested changes"}
+
+
+def submit_draft_review(gh, snap, payload, ctx):
+    event = payload.get("event") or "COMMENT"
+    if event not in REVIEW_EVENTS or not payload.get("review_id"):
+        raise ActionError("Which review, and which verdict?")
+    gh.graphql("mutation($id: ID!, $event: PullRequestReviewEvent!, $body: String) { submitPullRequestReview("
+               "input: {pullRequestReviewId: $id, event: $event, body: $body}) { clientMutationId } }",
+               {"id": payload["review_id"], "event": event, "body": (payload.get("body") or "").strip()})
+    return f"submitted your review: {REVIEW_EVENTS[event]}"
+
+
 def push_merge(gh, snap, payload, ctx):
     """Push the merge commit a conflicts pass made, once the PR's head is still the one
     it merged into. A plain push, so a branch that moved since is refused."""
@@ -391,7 +404,7 @@ RUN = {
     "post_reply": post_reply, "nudge": nudge, "approve": approve,
     "comment_unresolved": comment_unresolved, "submit_review": submit_review, "apply_fix": apply_fix,
     "draft_review": draft_review, "push_merge": push_merge,
-    "edit_draft_comment": edit_draft_comment, "delete_draft_comment": delete_draft_comment,
+    "edit_draft_comment": edit_draft_comment, "delete_draft_comment": delete_draft_comment, "submit_draft_review": submit_draft_review,
 }
 UNDO = {"enable_auto_merge": undo_enable_auto_merge}
 

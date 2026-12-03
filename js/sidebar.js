@@ -35,7 +35,8 @@ const ACTION_LABELS = {
 };
 
 // Actions that put words in front of someone show the full text, editable, before they post.
-const TEXT_ACTIONS = new Set(["post_reply", "comment_unresolved", "submit_review", "nudge", "approve", "edit_draft_comment"]);
+const TEXT_ACTIONS = new Set(["post_reply", "comment_unresolved", "submit_review", "nudge", "approve", "edit_draft_comment",
+  "submit_draft_review"]);
 
 const PASS_FOR_CHIP = { fix_ci: "ci_failed", review: "pre_review", re_review: "re_review" };
 
@@ -90,6 +91,7 @@ export function closeSidebar() {
 // Show a draft edit now, then read the draft again; editing a pending review doesn't change the PR's updatedAt.
 function updateDraft(key, action, payload) {
   const cached = detailCache.get(key);
+  if (action === "submit_draft_review" && cached?.data?.pendingReviews) cached.data.pendingReviews.nodes = [];
   for (const review of cached?.data?.pendingReviews?.nodes || []) {
     const nodes = review.comments?.nodes || [];
     if (action === "delete_draft_comment") review.comments.nodes = nodes.filter((c) => c.id !== payload.comment_id);
@@ -258,18 +260,33 @@ function draftCommentsHtml(pr) {
   }).join("");
 }
 
+const EVENT_LABELS = { COMMENT: "Comment", APPROVE: "Approve", REQUEST_CHANGES: "Request changes" };
+
+// The draft's summary and verdict, starting from what the pre-review recommended; submitting finishes the card.
+function submitDraftHtml(card, p, review, extra) {
+  const field = `ds-${review.id}`;
+  const event = drafts.get(`${field}-event`) || p.payload?.event || "COMMENT";
+  return `<div class="dc"><div class="nc-snippet-where">Summary</div>${textField(field, review.body)}
+    <div class="nc-actions"><select data-field="${esc(field)}-event" aria-label="Verdict">${Object.entries(EVENT_LABELS).map(([e, label]) =>
+      `<option value="${e}"${e === event ? " selected" : ""}>${label}</option>`).join("")}</select>
+      <button type="button" class="nc-run primary" data-pr-action="submit_draft_review" data-review-id="${esc(review.id)}"
+        data-field="${esc(field)}" data-done-card="${card.id}">Submit review</button>${extra}</div></div>`;
+}
+
 function proposalHtml(pr, card, p, i, bare = false, lead = false) {
   if (p.action === "continue") return p.reason ? `<p class="nc-reason">${fmtCode(p.reason)}</p>` : "";
   if (p.action === "finish_on_github") {
-    const n = myDraft(pr)?.comments?.nodes?.length ?? (p.payload?.comments || 0);
+    const review = !p.payload?.error && myDraft(pr);
+    const n = review ? review.comments?.nodes?.length || 0 : p.payload?.comments || 0;
     const drafted = p.payload?.error ? esc(p.payload.error)
-      : n ? `Drafted on GitHub as a pending review with ${n} comment${n === 1 ? "" : "s"}, visible only to you. Edit the comments here, then submit on GitHub.`
-      : "Drafted on GitHub as a pending review with only a summary, visible only to you. It has no line comments, so it shows only in Review changes on the Files changed tab. Edit it there, then submit.";
+      : `Drafted on GitHub as a pending review with ${n ? `${n} comment${n === 1 ? "" : "s"}` : "only a summary"}, visible only to you. `
+        + (review ? "Edit it here, then submit." : "Edit it there, then submit.");
+    const github = (cls) => `<a class="btn-link${cls}" href="${esc(`${pr.url}/files`)}" target="_blank" rel="noopener">Finish review on GitHub</a>`;
     return `
     <div class="nc-proposal">
       <p class="nc-reason">${drafted}</p>
       ${n && !p.payload?.error ? draftCommentsHtml(pr) : ""}
-      <div class="nc-actions"><a class="btn-link primary" href="${esc(`${pr.url}/files`)}" target="_blank" rel="noopener">Finish review on GitHub</a></div>
+      ${review ? submitDraftHtml(card, p, review, github("")) : `<div class="nc-actions">${github(" primary")}</div>`}
     </div>`;
   }
   const field = `c${card.id}-${i}`;
@@ -710,7 +727,8 @@ $("#sidebar").addEventListener("click", async (e) => {
     const field = btn.dataset.field;
     const payload = {};
     if (field && TEXT_ACTIONS.has(action)) payload.body = fieldValue(field) || "";
-    if (action === "submit_review") payload.event = fieldValue(`${field}-event`) || "COMMENT";
+    if (action === "submit_review" || action === "submit_draft_review") payload.event = fieldValue(`${field}-event`) || "COMMENT";
+    if (btn.dataset.reviewId) payload.review_id = btn.dataset.reviewId;
     if (btn.dataset.commentId) payload.comment_id = btn.dataset.commentId;
     if (action === "approve" && field) payload.merge = !!$(`#sidebar [data-merge-on-approve="${field}"]`)?.checked;
     if (btn.dataset.reviewers) payload.reviewers = btn.dataset.reviewers.split(",");
@@ -727,14 +745,18 @@ $("#sidebar").addEventListener("click", async (e) => {
       const cardId = btn.dataset.card || btn.dataset.doneCard;
       const card = (cp?.cards || []).find((c) => String(c.id) === cardId);
       if (action === "rerequest_review") markRequested(pr, payload.reviewers || card?.payload?.reviewers);
-      const reviewState = REVIEW_STATES[action === "submit_review" ? payload.event : action];
+      const reviewState = REVIEW_STATES[action === "submit_review" || action === "submit_draft_review" ? payload.event : action];
       if (reviewState && pr) markReviewed(pr, reviewState);
       const merged = action === "merge" || data?.merged === "merged";
       if (merged && pr) markMerged(pr);
       if (action === "mark_ready" && pr) pr.isDraft = false;
       if ((action === "enable_auto_merge" || data?.merged === "auto_merge") && pr) pr.autoMergeRequest = { enabledAt: new Date().toISOString() };
       if (card) cp.cards = cp.cards.filter((c) => c !== card);
-      if (action === "edit_draft_comment" || action === "delete_draft_comment") updateDraft(key, action, payload);
+      if (action === "edit_draft_comment" || action === "delete_draft_comment" || action === "submit_draft_review") updateDraft(key, action, payload);
+      if (action === "submit_draft_review") {
+        drafts.delete(`${field}-event`);
+        if (pr?.pendingReviews) pr.pendingReviews.nodes = pr.pendingReviews.nodes.filter((r) => r.author?.login !== state.viewer);
+      }
       if (merged) closeSidebar();
       else render();
     });
