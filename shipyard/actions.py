@@ -345,6 +345,23 @@ def draft_review(gh, snap, payload, ctx):
     return "drafted a pending review on GitHub"
 
 
+def edit_draft_comment(gh, snap, payload, ctx):
+    if not payload.get("comment_id"):
+        raise ActionError("Which comment?")
+    gh.graphql("mutation($id: ID!, $body: String!) { updatePullRequestReviewComment("
+               "input: {pullRequestReviewCommentId: $id, body: $body}) { clientMutationId } }",
+               {"id": payload["comment_id"], "body": _text(payload)})
+    return "edited a comment in your draft review"
+
+
+def delete_draft_comment(gh, snap, payload, ctx):
+    if not payload.get("comment_id"):
+        raise ActionError("Which comment?")
+    gh.graphql("mutation($id: ID!) { deletePullRequestReviewComment(input: {id: $id}) { clientMutationId } }",
+               {"id": payload["comment_id"]})
+    return "deleted a comment from your draft review"
+
+
 def push_merge(gh, snap, payload, ctx):
     """Push the merge commit a conflicts pass made, once the PR's head is still the one
     it merged into. A plain push, so a branch that moved since is refused."""
@@ -374,6 +391,7 @@ RUN = {
     "post_reply": post_reply, "nudge": nudge, "approve": approve,
     "comment_unresolved": comment_unresolved, "submit_review": submit_review, "apply_fix": apply_fix,
     "draft_review": draft_review, "push_merge": push_merge,
+    "edit_draft_comment": edit_draft_comment, "delete_draft_comment": delete_draft_comment,
 }
 UNDO = {"enable_auto_merge": undo_enable_auto_merge}
 

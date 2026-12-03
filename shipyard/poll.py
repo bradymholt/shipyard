@@ -144,6 +144,8 @@ query($q: String!, $after: String) {
 # What the page's sidebar lists under Activity, read when it opens.
 TIMELINE_QUERY = """
 query($id: ID!) { node(id: $id) { ... on PullRequest {
+  pendingReviews: reviews(first: 5, states: [PENDING]) { nodes { id author { login }
+    comments(first: 100) { nodes { id body path line startLine originalLine outdated diffHunk } } } }
   timelineItems(last: 30, itemTypes: [PULL_REQUEST_COMMIT, PULL_REQUEST_REVIEW, REVIEW_REQUESTED_EVENT,
       ISSUE_COMMENT, READY_FOR_REVIEW_EVENT, CONVERT_TO_DRAFT_EVENT, MERGED_EVENT,
       HEAD_REF_FORCE_PUSHED_EVENT, REVIEW_DISMISSED_EVENT]) { nodes {

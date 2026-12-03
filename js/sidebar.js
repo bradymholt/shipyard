@@ -35,7 +35,7 @@ const ACTION_LABELS = {
 };
 
 // Actions that put words in front of someone show the full text, editable, before they post.
-const TEXT_ACTIONS = new Set(["post_reply", "comment_unresolved", "submit_review", "nudge", "approve"]);
+const TEXT_ACTIONS = new Set(["post_reply", "comment_unresolved", "submit_review", "nudge", "approve", "edit_draft_comment"]);
 
 const PASS_FOR_CHIP = { fix_ci: "ci_failed", review: "pre_review", re_review: "re_review" };
 
@@ -85,6 +85,18 @@ export function closeSidebar() {
   sidebarKey = null;
   document.body.classList.remove("sidebar-open");
   render();
+}
+
+// Show a draft edit now, then read the draft again; editing a pending review doesn't change the PR's updatedAt.
+function updateDraft(key, action, payload) {
+  const cached = detailCache.get(key);
+  for (const review of cached?.data?.pendingReviews?.nodes || []) {
+    const nodes = review.comments?.nodes || [];
+    if (action === "delete_draft_comment") review.comments.nodes = nodes.filter((c) => c.id !== payload.comment_id);
+    else for (const c of nodes) if (c.id === payload.comment_id) c.body = payload.body;
+  }
+  if (cached && !cached.loading) cached.updatedAt = null;
+  loadDetail(key);
 }
 
 // The timeline is read on demand, once per PR update.
@@ -203,16 +215,60 @@ function verdictHtml(p) {
 
 const cancelWaitButton = (card) => `<button type="button" data-cancel-wait="${card.id}">Cancel re-run</button>`;
 
+const CONTEXT_LINES = 8;
+
+// The end of a comment's diff hunk, which stops at the commented line, numbered like the file.
+function codeContextHtml(c) {
+  const rows = [];
+  let left = 0;
+  let right = 0;
+  for (const text of (c.diffHunk || "").split("\n")) {
+    const hunk = /^@@ -(\d+)(?:,\d+)? \+(\d+)/.exec(text);
+    if (hunk) { left = Number(hunk[1]); right = Number(hunk[2]); continue; }
+    if (!text || text.startsWith("\\")) continue;
+    if (text[0] === "-") rows.push({ text, cls: "del", num: left++ });
+    else { rows.push({ text, cls: text[0] === "+" ? "add" : "", num: right, right: right++ }); if (text[0] !== "+") left++; }
+  }
+  if (!rows.length) return "";
+  const end = c.line || c.originalLine;
+  const start = c.startLine || end;
+  return `<pre class="dc-code">${rows.slice(-CONTEXT_LINES).map((r) =>
+    `<span class="${r.cls}${!c.outdated && r.right >= start && r.right <= end ? " hl" : ""}"><span class="dc-num">${r.num}</span>${esc(r.text)}</span>`).join("")}</pre>`;
+}
+
+const myDraft = (pr) => (detailCache.get(prKey(pr))?.data?.pendingReviews?.nodes || []).find((r) => r.author?.login === state.viewer);
+
+// Your pending review's comments, each under the code it's on, editable in place.
+function draftCommentsHtml(pr) {
+  const d = detailCache.get(prKey(pr));
+  if (!d?.data) return `<p class="nc-reason">${d?.error ? `Couldn't read the draft: ${esc(d.error)}` : "Reading the draft…"}</p>`;
+  const review = myDraft(pr);
+  if (!review) return "";
+  return review.comments.nodes.map((c) => {
+    const f = `dc-${c.id}`;
+    const end = c.line || c.originalLine;
+    const where = `${esc(c.path || "")}${end ? `:${c.startLine && c.startLine !== end ? `${c.startLine}-` : ""}${end}` : ""}`;
+    return `<div class="dc">
+      <div class="nc-snippet-where">${where}${c.outdated ? " · outdated" : ""}</div>
+      ${codeContextHtml(c)}
+      ${textField(f, c.body)}
+      <div class="nc-actions"><button type="button" class="nc-run" data-pr-action="edit_draft_comment" data-comment-id="${esc(c.id)}" data-field="${esc(f)}">Save</button>
+        <button type="button" class="nc-run nc-quiet" data-pr-action="delete_draft_comment" data-comment-id="${esc(c.id)}" data-confirm="Delete this comment?">Delete</button></div>
+    </div>`;
+  }).join("");
+}
+
 function proposalHtml(pr, card, p, i, bare = false, lead = false) {
   if (p.action === "continue") return p.reason ? `<p class="nc-reason">${fmtCode(p.reason)}</p>` : "";
   if (p.action === "finish_on_github") {
-    const n = p.payload?.comments || 0;
+    const n = myDraft(pr)?.comments?.nodes?.length ?? (p.payload?.comments || 0);
     const drafted = p.payload?.error ? esc(p.payload.error)
-      : n ? `Drafted on GitHub as a pending review with ${n} comment${n === 1 ? "" : "s"}, visible only to you. Edit it there, then submit.`
+      : n ? `Drafted on GitHub as a pending review with ${n} comment${n === 1 ? "" : "s"}, visible only to you. Edit the comments here, then submit on GitHub.`
       : "Drafted on GitHub as a pending review with only a summary, visible only to you. It has no line comments, so it shows only in Review changes on the Files changed tab. Edit it there, then submit.";
     return `
     <div class="nc-proposal">
       <p class="nc-reason">${drafted}</p>
+      ${n && !p.payload?.error ? draftCommentsHtml(pr) : ""}
       <div class="nc-actions"><a class="btn-link primary" href="${esc(`${pr.url}/files`)}" target="_blank" rel="noopener">Finish review on GitHub</a></div>
     </div>`;
   }
@@ -643,11 +699,19 @@ $("#sidebar").addEventListener("click", async (e) => {
     });
   }
   if ((btn = t("button.nc-run"))) {
+    // A button that throws away writing asks once more, on itself.
+    if (btn.dataset.confirm && !btn.dataset.armed) {
+      btn.dataset.armed = "1";
+      btn.textContent = btn.dataset.confirm;
+      btn.classList.add("nc-confirm");
+      return;
+    }
     const action = btn.dataset.action || btn.dataset.prAction;
     const field = btn.dataset.field;
     const payload = {};
     if (field && TEXT_ACTIONS.has(action)) payload.body = fieldValue(field) || "";
     if (action === "submit_review") payload.event = fieldValue(`${field}-event`) || "COMMENT";
+    if (btn.dataset.commentId) payload.comment_id = btn.dataset.commentId;
     if (action === "approve" && field) payload.merge = !!$(`#sidebar [data-merge-on-approve="${field}"]`)?.checked;
     if (btn.dataset.reviewers) payload.reviewers = btn.dataset.reviewers.split(",");
     if (btn.dataset.method) payload.method = btn.dataset.method;
@@ -670,6 +734,7 @@ $("#sidebar").addEventListener("click", async (e) => {
       if (action === "mark_ready" && pr) pr.isDraft = false;
       if ((action === "enable_auto_merge" || data?.merged === "auto_merge") && pr) pr.autoMergeRequest = { enabledAt: new Date().toISOString() };
       if (card) cp.cards = cp.cards.filter((c) => c !== card);
+      if (action === "edit_draft_comment" || action === "delete_draft_comment") updateDraft(key, action, payload);
       if (merged) closeSidebar();
       else render();
     });
