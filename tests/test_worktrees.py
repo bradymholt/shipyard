@@ -1,4 +1,5 @@
 import os
+import shutil
 import subprocess
 import tempfile
 import unittest
@@ -6,6 +7,9 @@ from unittest import mock
 from pathlib import Path
 
 from shipyard import worktrees
+
+# Your own git config (commit signing, hooks, aliases) stays out of the fixture repos.
+os.environ.update(GIT_CONFIG_GLOBAL=os.devnull, GIT_CONFIG_NOSYSTEM="1")
 
 
 def git(cwd, *args):
@@ -20,12 +24,13 @@ class GitCase(unittest.TestCase):
         git(self.clone, "worktree", "add", "-q", "-b", branch, path, "origin/main")
         return path
 
-    def setUp(self):
-        self.tmp = tempfile.TemporaryDirectory()
-        self.addCleanup(self.tmp.cleanup)
-        base = Path(os.path.realpath(self.tmp.name))
-        self.root = base / "dev"
-        self.root.mkdir()
+    template = None
+
+    @classmethod
+    def build_template(cls):
+        """Made once: copying it per test is much faster than running the git setup again."""
+        tmp = tempfile.TemporaryDirectory()
+        base = Path(os.path.realpath(tmp.name))
         origin = base / "github.com" / "o" / "r.git"
         origin.mkdir(parents=True)
         git(origin, "init", "--bare", "-q", "-b", "main")
@@ -42,13 +47,27 @@ class GitCase(unittest.TestCase):
         git(seed, "switch", "-qc", "theirs")
         (seed / "app.py").write_text("print(2)\n")
         git(seed, "commit", "-qam", "their change")
-        self.pr_head = git(seed, "rev-parse", "HEAD")
+        pr_head = git(seed, "rev-parse", "HEAD")
         git(seed, "push", "-q", "origin", "HEAD:refs/pull/5/head")
-        self.clone = self.root / "r"
-        subprocess.run(["git", "clone", "-q", str(origin), str(self.clone)], check=True)
+        clone = base / "dev" / "r"
+        subprocess.run(["git", "clone", "-q", str(origin), str(clone)], check=True)
         for args in (("config", "user.email", "t@example.com"), ("config", "user.name", "T"),
                      ("config", "fetch.prune", "true")):
-            git(self.clone, *args)
+            git(clone, *args)
+        GitCase.template = (tmp, base, pr_head)
+
+    def setUp(self):
+        if not GitCase.template:
+            self.build_template()
+        _, template, self.pr_head = GitCase.template
+        self.tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.tmp.cleanup)
+        base = Path(os.path.realpath(self.tmp.name))
+        for part in ("github.com", "dev"):
+            shutil.copytree(template / part, base / part, symlinks=True)
+        self.root = base / "dev"
+        self.clone = self.root / "r"
+        git(self.clone, "remote", "set-url", "origin", str(base / "github.com" / "o" / "r.git"))
         self.repo = worktrees.parse_origin(git(self.clone, "config", "--get", "remote.origin.url"))
         self.roots = [str(self.root)]
 
@@ -108,9 +127,6 @@ class ReviewWorktree(GitCase):
         self.assertFalse(again["ok"])
         self.assertIn("commits of its own", again["error"])
 
-
-if __name__ == "__main__":
-    unittest.main()
 
 
 class ApplyFix(GitCase):
@@ -187,3 +203,7 @@ class ResolveConflicts(GitCase):
         self.assertFalse(os.path.isdir(out["path"]))
         with self.assertRaisesRegex(actions.ActionError, "new commits"):
             actions.push_merge(None, {**snap, "head": sha}, {"sha": sha}, {"roots": self.roots})
+
+
+if __name__ == "__main__":
+    unittest.main()

@@ -72,7 +72,7 @@ class ServerCase(unittest.TestCase):
             ("127.0.0.1", 0), functools.partial(Handler, directory=tmp.name))
         self.httpd.daemon_threads = True
         self.port = self.httpd.server_port
-        threading.Thread(target=self.httpd.serve_forever, daemon=True).start()
+        threading.Thread(target=self.httpd.serve_forever, kwargs={"poll_interval": 0.01}, daemon=True).start()
         self.addCleanup(self.httpd.server_close)
         self.addCleanup(self.httpd.shutdown)
 

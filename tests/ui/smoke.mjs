@@ -45,7 +45,7 @@ function check(cond, message) {
 
 // The first page starts with views in local storage, where they used to live.
 async function openPage(browser, port, viewport = { width: 1440, height: 900 }, localViews = false) {
-  const context = await browser.newContext({ viewport });
+  const context = await browser.newContext({ viewport, reducedMotion: "reduce" });
   if (localViews) {
     await context.addInitScript(() => {
       if (sessionStorage.getItem("seeded")) return;
@@ -175,7 +175,6 @@ try {
   check(await page.locator('.card.selected[data-key="o/r#101"]').count() === 1, "typing j in a field doesn't move to another card");
   await page.keyboard.press("Backspace");
   check((await sb.locator(".next-card .primary").allTextContents()).join() === "Post reply", "a card's first runnable proposal is its one primary button");
-  await page.waitForTimeout(400);
   const lefts = await page.evaluate(() => [".header-inner", ".container"].map((s) => document.querySelector(s).getBoundingClientRect().left));
   check(Math.abs(lefts[0] - lefts[1]) < 1, "the header stays lined up with the board when the sidebar opens");
   check((await sb.locator(".sb-title").textContent()).includes("Add retry to the webhook sender"), "sidebar header shows the PR");
@@ -190,7 +189,6 @@ try {
   const timeline = await page.waitForFunction(() => document.querySelector("#sidebar .sb-activity")?.textContent.includes("Retry failed deliveries"),
     null, { timeout: 5000 }).then(() => true, () => false);
   check(timeline, "Activity includes the PR's GitHub timeline, read through the server");
-  await page.waitForTimeout(400);  // let the slide-in finish
   if (shots) await page.screenshot({ path: `${shots}/sidebar-feedback.png` });
 
   const respond = await sb.locator('a.btn-link:has-text("Address in")').getAttribute("href");
@@ -291,8 +289,9 @@ try {
   check(await sb.locator('textarea[data-field^="dc-"]').count() === 2 && await sb.locator(".dc-code .hl").first().textContent().then((t) => t.includes("return [w.lower()")),
     "the pre-review card shows each draft comment under its code, with the commented line marked");
   await sb.locator('textarea[data-field="dc-PRC1"]').fill("Accents get stripped before exact matches.");
+  const saved = page.waitForResponse((r) => r.url().includes("action=edit_draft_comment"));
   await sb.locator('[data-pr-action="edit_draft_comment"][data-comment-id="PRC1"]').click();
-  await page.waitForTimeout(600);
+  await saved;
   check(await sb.locator('textarea[data-field="dc-PRC1"]').inputValue() === "Accents get stripped before exact matches.", "Save keeps the edited draft comment");
   const del = sb.locator('[data-pr-action="delete_draft_comment"][data-comment-id="PRC2"]');
   await del.click();
@@ -308,7 +307,6 @@ try {
   await auto.uncheck();
   await page.waitForFunction(() => document.querySelector("#sidebar .sb-auto .auto-why")?.textContent.startsWith("Set by you"));
   check(!(await auto.isChecked()), "unchecking auto-approve saves your choice");
-  await page.waitForTimeout(400);
   if (shots) await page.screenshot({ path: `${shots}/sidebar-review.png` });
   check(await sb.locator('select[data-field="ds-PRR1-event"]').inputValue() === "REQUEST_CHANGES"
     && await sb.locator('textarea[data-field="ds-PRR1"]').inputValue() === "One issue with accents below.",
