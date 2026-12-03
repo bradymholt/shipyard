@@ -89,11 +89,23 @@ def _clip(text, n):
 
 
 def _approval_step(snap, rules):
-    approvers = [r["author"] for r in events.approval_feedback(snap, rules.get("image_sign_off", True))]
+    approvers = [r["author"] for r in events.approval_feedback(snap, rules.get("image_sign_off", True))
+                 if _spoke_since(snap, r["author"], snap.get("approval_dismissed"))]
     if approvers and rules.get("address_feedback"):
         return {"kind": "address_feedback", "label": f"Reply to approval · {len(approvers)}", "tone": "gold",
                 "reviewers": approvers, "approval": True}
     return None
+
+
+def _spoke_since(snap, author, since):
+    """Whether someone reviewed or commented after a time; always, with no time."""
+    if not since:
+        return True
+    times = [r.get("submitted") for r in snap.get("reviews") or [] if r.get("author") == author]
+    times += [c.get("created") for c in (snap.get("comments") or []) + [c for t in snap.get("threads") or []
+                                                                    for c in t.get("comments") or []]
+              if c.get("author") == author]
+    return any(t and t > since for t in times)
 
 
 STUCK_RUN_HOURS = 0.5

@@ -16,6 +16,7 @@ CREATE TABLE IF NOT EXISTS events (
   at TEXT NOT NULL, data TEXT, UNIQUE (key, name, head));
 CREATE TABLE IF NOT EXISTS pins (key TEXT PRIMARY KEY, path TEXT, session_id TEXT, how TEXT, at TEXT);
 CREATE TABLE IF NOT EXISTS snoozes (key TEXT PRIMARY KEY, until TEXT NOT NULL);
+CREATE TABLE IF NOT EXISTS approval_dismissals (key TEXT PRIMARY KEY, at TEXT NOT NULL);
 CREATE TABLE IF NOT EXISTS cards (
   id INTEGER PRIMARY KEY, key TEXT NOT NULL, status TEXT NOT NULL, data TEXT NOT NULL,
   created TEXT NOT NULL, updated TEXT NOT NULL);
@@ -35,7 +36,7 @@ CREATE INDEX IF NOT EXISTS passes_key ON passes (key);
 CREATE INDEX IF NOT EXISTS activity_key ON activity (key, id);
 """
 # Rows that belong to one PR, dropped with it.
-PER_PR_TABLES = ("events", "cards", "passes", "activity", "pins", "snoozes", "auto_runs", "auto_approve")
+PER_PR_TABLES = ("events", "cards", "passes", "activity", "pins", "snoozes", "approval_dismissals", "auto_runs", "auto_approve")
 KEEP_DAYS = 14
 ACTIVITY_PER_PR = 100
 
@@ -235,6 +236,13 @@ class State:
             self._exec("INSERT OR REPLACE INTO snoozes (key, until) VALUES (?, ?)", (key, until))
         else:
             self._exec("DELETE FROM snoozes WHERE key = ?", (key,))
+
+    def approval_dismissed(self, key):
+        rows = self._rows("SELECT at FROM approval_dismissals WHERE key = ?", (key,))
+        return rows[0]["at"] if rows else None
+
+    def dismiss_approval(self, key):
+        self._exec("INSERT OR REPLACE INTO approval_dismissals (key, at) VALUES (?, ?)", (key, now_iso()))
 
     # ---- cards
     def add_card(self, key, data, status="open"):

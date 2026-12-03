@@ -554,6 +554,20 @@ class ChangesRequested(OrchestratorCase):
         node["comments"] = {"nodes": [{"createdAt": "2026-10-21T01:00:00Z", "author": {"login": "me"}}]}
         self.assertEqual(self.poll()["o/r#1"]["cards"], [])
 
+    def test_a_dismissed_reply_to_approval_stays_away_until_the_approver_says_more(self):
+        self.gh.put(pr_node(decision="APPROVED", reviews=[{"state": "APPROVED", "author": "rev", "body": "LGTM, thanks!"}]),
+                    "author:@me")
+        steps = lambda: [s["kind"] for s in self.comp.page_state()["prs"]["o/r#1"]["steps"]]
+        self.poll()
+        self.assertIn("address_feedback", steps())
+        self.comp.dismiss_approval("o/r#1")
+        self.assertNotIn("address_feedback", steps())
+        self.gh.put(pr_node(decision="APPROVED", reviews=[{"state": "APPROVED", "author": "rev", "body": "LGTM, thanks!"}],
+                            comments=[{"author": "rev", "at": "2099-01-01T00:00:00Z"}], updated="2099-01-01T00:00:00Z"),
+                    "author:@me")
+        self.poll()
+        self.assertIn("address_feedback", steps())
+
 
 class CiFailed(OrchestratorCase):
     def setUp(self):
