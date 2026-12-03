@@ -16,10 +16,8 @@ rule and trust settings that decide what the server does on its own.
         "sessions": "claude-code",   // or "codex"
         "mode": "url",
         "url": "claude://resume?session={session}",
-        "command": ["open", "claude://resume?session={session}"],
-        "prompt_url": "claude://code/new?folder={path}&q={prompt}"
-      },                       // a new session with {prompt} typed in; null for none
-                               // (each "sessions" brings its own defaults for the rest)
+        "command": ["open", "claude://resume?session={session}"]
+      },                       // (each "sessions" brings its own defaults for the rest)
       "rules": { "address_feedback": { "prompt": "/pr-review-respond {url} (branch {branch})" },
                  "nudge": { "after_hours": 24 }, "passes": { "ci_failed": "ask" } },
       "auto": { "rerun_checks": { "when": "confidence >= high", "max_per_pr": 2 } },
@@ -61,8 +59,8 @@ DEFAULT_AGENT = {
     "mode": "url",
     "url": "claude://resume?session={session}",
     "command": ["open", "claude://resume?session={session}"],
-    "prompt_url": "claude://code/new?folder={path}&q={prompt}",
 }
+RETIRED_AGENT = {"prompt_url"}
 # Codex has no resume URL, so its default opens Terminal in the checkout and runs
 # `codex resume`. The path and session go in as arguments, never into the script text,
 # and `quoted form of` makes them safe for the shell.
@@ -77,7 +75,7 @@ CODEX_RESUME = ["osascript",
 AGENT_DEFAULTS = {
     "claude-code": DEFAULT_AGENT,
     "codex": {"name": "Codex", "sessions": "codex", "mode": "command", "url": "",
-              "command": CODEX_RESUME, "prompt_url": None},
+              "command": CODEX_RESUME},
 }
 
 # What each rule does is code in rules.py; whether and when it fires is config. A rule
@@ -180,18 +178,14 @@ def validate_agent(raw):
         return None
     if not isinstance(raw, dict):
         raise ValueError('"agent" must be an object or null')
-    unknown = sorted(set(raw) - set(DEFAULT_AGENT))
+    unknown = sorted(set(raw) - set(DEFAULT_AGENT) - RETIRED_AGENT)
     if unknown:
         raise ValueError(f"unknown agent setting(s): {', '.join(unknown)}")
     sessions = raw.get("sessions", DEFAULT_AGENT["sessions"])
     if sessions not in ADAPTERS:
         raise ValueError(f'agent "sessions" must be one of: {", ".join(ADAPTERS)}')
-    agent = {**AGENT_DEFAULTS[sessions], **raw}
+    agent = {k: v for k, v in {**AGENT_DEFAULTS[sessions], **raw}.items() if k not in RETIRED_AGENT}
     validate_open_settings("agent", agent, "{session}")
-    url = agent["prompt_url"]
-    if url is not None and (not isinstance(url, str) or "{prompt}" not in url or
-                            urlparse(url).scheme.lower() in ("", "data", "javascript")):
-        raise ValueError('agent "prompt_url" must be null or a safe URL with a "{prompt}" placeholder')
     return agent
 
 
