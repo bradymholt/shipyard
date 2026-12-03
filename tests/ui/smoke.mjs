@@ -213,6 +213,7 @@ try {
   check(await page.waitForSelector('.card.changed[data-key="o/r#101"]', { timeout: 3000 }).then(() => true, () => false),
     "a card that changed in a refresh is highlighted");
 
+  await page.keyboard.press("Escape");  // the wide sidebar covers the other lanes
   await page.locator('.card[data-key="o/r#102"] .next-row').click();
   await page.waitForSelector('#sidebar [data-show-diff]');
   check((await sb.locator(".sb-state").textContent()).includes("also failing on main"), "a check that fails on the base branch too says so");
@@ -239,6 +240,7 @@ try {
   await sb.locator("select[data-snooze]").selectOption("24");
   await page.waitForSelector('button.snoozed-toggle[aria-expanded="false"]');
   check(await page.locator('.card[data-key="o/r#105"]').count() === 0, "a snoozed card folds into a collapsed Snoozed section");
+  await page.keyboard.press("Escape");
   await page.locator("button.snoozed-toggle").click();
   await page.waitForSelector('.card.snoozed[data-key="o/r#105"]');
   check((await chipText(page, 105))?.startsWith("Snoozed"), "snoozed card dims with the until-date on the chip");
@@ -422,7 +424,8 @@ try {
   await narrow.page.waitForSelector("#sidebar .sb-title");
   const settled = () => narrow.page.waitForFunction(() => {
     const r = document.querySelector("#sidebar").getBoundingClientRect();
-    return r.right === innerWidth && (innerWidth > 900 ? r.width === 400 : r.left === 0);
+    const wide = Math.min(880, innerWidth - 4 * parseFloat(getComputedStyle(document.documentElement).fontSize));
+    return r.right === innerWidth && (innerWidth > 900 ? r.width === wide : r.left === 0);
   });
   await settled();
   const box = await narrow.page.locator("#sidebar").boundingBox();

@@ -644,7 +644,7 @@ footer { margin-top: 1rem; color: var(--fg-muted); font-size: 0.75rem; display: 
 
 /* ---------- sidebar ---------- */
 #sidebar {
-  position: fixed; top: 0; right: 0; bottom: 0; width: 400px; z-index: 5;
+  position: fixed; top: 0; right: 0; bottom: 0; width: min(880px, calc(100% - 4rem)); z-index: 5;
   background: var(--surface); border-left: 1px solid var(--border);
   box-shadow: -8px 0 24px color-mix(in srgb, var(--shadow-ink) 8%, transparent);
   overflow-y: auto; overscroll-behavior: contain; padding: 0.875rem 1rem 2rem;
