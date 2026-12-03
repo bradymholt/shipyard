@@ -7,7 +7,7 @@ import { agentName, serverPr, serverSteps, failingChecks, findPr, fromOthers, is
 import { agentUrl, ciLook, openAgent, openCheckoutButton, openInApp, render } from "./board.js";
 
 // One component whose sections appear when the server is connected, like the
-// worktree icons: Header, Next, Conversation, Auto-approve.
+// worktree icons: Header, Next, Auto-approve, Conversation.
 export let sidebarKey = null;
 
 const drafts = new Map();       // unsent text (edited replies), by field id
@@ -409,7 +409,9 @@ function serverCardHtml(pr, card, first) {
     ? sessionLink(card.kept.path, card.kept.session, review ? "Open the review session" : "Open the session", "btn-link", prKey(pr)) : "";
   const vi = verdictProposal(card);
   const verdict = vi >= 0 ? verdictHtml(card.proposals[vi]) : "";
-  const held = card.auto_held ? `<p class="nc-held">${AUTO_HELD_LABELS[card.auto_action] || AUTO_HELD_LABELS.approve} is on, but this one waits for you: ${esc(card.auto_held)}.</p>`
+  const autoHere = review && autoApproveHtml(pr, card.auto_held);
+  const held = autoHere ? autoHere
+    : card.auto_held ? `<p class="nc-held">${AUTO_HELD_LABELS[card.auto_action] || AUTO_HELD_LABELS.approve} is on, but this one waits for you: ${esc(card.auto_held)}.</p>`
     : card.auto_wait?.until ? `<p class="nc-held">Auto-approves at ${esc(new Date(card.auto_wait.until).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" }))}, a few minutes after the push.</p>`
     : card.auto_wait?.manual ? `<p class="nc-held">Re-runs the failed jobs once the rest of the workflow run finishes.</p>`
     : card.auto_wait ? `<p class="nc-held">Re-runs the failed checks automatically once the running ones finish.</p>` : "";
@@ -596,19 +598,25 @@ function noteReply(key, commentId, body) {
 
 const AUTO_BY = { review: "Set by the pre-review", you: "Set by you" };
 
-function autoApproveSection(pr) {
-  const cp = serverPr(pr);
-  const setting = cp?.autoApprove;
+// The checkbox, with why it's set: on hover when that's just history, in view when it changes what happens.
+function autoApproveHtml(pr, held) {
+  const setting = serverPr(pr)?.autoApprove;
   if (!setting || pr.mergedAt || !isReviewPr(pr)) return "";
   const rule = state.serverState?.config?.approveRereview;
-  const why = automationHeld() ? "Held: Shipyard isn't acting on its own until you turn it on."
-    : !rule ? 'Off for every PR. Turn it on in <a href="#settings/rules/reviews">Settings</a>.'
-    : esc(AUTO_BY[setting.by] ? `${AUTO_BY[setting.by]}${setting.why ? `: ${setting.why}` : "."}`
-      : setting.on ? "On because your last review approved it." : "Off because your last review didn't approve it.");
-  return `<div class="sb-section"><div class="sb-h">Auto-approve</div><div class="sb-auto">
-    <label><input type="checkbox" data-auto-approve="${esc(prKey(pr))}"${setting.on && rule ? " checked" : ""}${rule ? "" : " disabled"}>
-      Approve on its own when a re-review finds my review addressed</label>
-    <div class="auto-why">${why}</div></div></div>`;
+  const blocked = automationHeld() ? "Held: Shipyard isn't acting on its own until you turn it on."
+    : !rule ? 'Off for every PR. Turn it on in <a href="#settings/rules/reviews">Settings</a>.' : "";
+  const why = AUTO_BY[setting.by] ? `${AUTO_BY[setting.by]}${setting.why ? `: ${setting.why}` : "."}`
+    : setting.on ? "On because your last review approved it." : "Off because your last review didn't approve it.";
+  const note = blocked || (held && setting.on ? `Waits for you here: ${esc(held)}.` : "");
+  return `<div class="sb-auto"><label title="${esc(why)}"><input type="checkbox" data-auto-approve="${esc(prKey(pr))}"${setting.on && rule ? " checked" : ""}${rule ? "" : " disabled"}>
+      Auto-approve when a re-review finds my review addressed</label>${note ? `<div class="auto-why">${note}</div>` : ""}</div>`;
+}
+
+// With no review card to hold it, the checkbox gets a section of its own.
+function autoApproveSection(pr) {
+  if ((serverPr(pr)?.cards || []).some((c) => c.pass === "pre_review" || c.pass === "re_review")) return "";
+  const html = autoApproveHtml(pr);
+  return html && `<div class="sb-section"><div class="sb-h">Auto-approve</div>${html}</div>`;
 }
 
 export function renderSidebar() {
@@ -621,7 +629,7 @@ export function renderSidebar() {
   }
   loadDetail(sidebarKey);
   markSeen(pr);
-  const html = sidebarHeader(pr) + nextSection(pr) + conversationSection(pr) + autoApproveSection(pr);
+  const html = sidebarHeader(pr) + nextSection(pr) + autoApproveSection(pr) + conversationSection(pr);
   if (html === lastSidebarHtml) return;
   // Re-rendering on every pushed update must not eat what you're typing.
   const active = document.activeElement;
