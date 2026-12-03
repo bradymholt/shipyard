@@ -273,6 +273,19 @@ try {
   await page.waitForSelector('#sidebar a.btn-link:has-text("Finish review on GitHub")');
   check((await sb.locator('a.btn-link:has-text("Finish review on GitHub")').getAttribute("href")).endsWith("/files"), "pre-review drafts on GitHub and links to the diff");
   check(await sb.locator('.next-card :text("Continue in")').count() === 0, "a review card has no Continue button");
+  await sb.locator("#sidebar .dc textarea, .dc textarea").first().waitFor({ timeout: 5000 }).catch(() => {});
+  check(await sb.locator(".dc").count() === 2 && await sb.locator(".dc-code .hl").first().textContent().then((t) => t.includes("return [w.lower()")),
+    "the pre-review card shows each draft comment under its code, with the commented line marked");
+  await sb.locator('textarea[data-field="dc-PRC1"]').fill("Accents get stripped before exact matches.");
+  await sb.locator('[data-pr-action="edit_draft_comment"][data-comment-id="PRC1"]').click();
+  await page.waitForTimeout(600);
+  check(await sb.locator('textarea[data-field="dc-PRC1"]').inputValue() === "Accents get stripped before exact matches.", "Save keeps the edited draft comment");
+  const del = sb.locator('[data-pr-action="delete_draft_comment"][data-comment-id="PRC2"]');
+  await del.click();
+  check((await del.textContent()).includes("Delete this comment?"), "Delete asks once more");
+  await del.click();
+  await page.waitForFunction(() => !document.querySelector('#sidebar textarea[data-field="dc-PRC2"]'), null, { timeout: 5000 }).catch(() => {});
+  check(await sb.locator(".dc").count() === 1, "a confirmed Delete removes the draft comment");
   check((await sb.locator(".nc-verdict").textContent()).includes("Request changes"), "the pre-review leads with its verdict");
   check(!(await sb.locator(".next-card.first").textContent()).includes("Solid overall"), "a review card with a verdict leaves out the summary");
   const auto = sb.locator("input[data-auto-approve]");

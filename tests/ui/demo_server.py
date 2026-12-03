@@ -35,6 +35,12 @@ class DemoGitHub(FakeGitHub):
     def __init__(self):
         super().__init__()
         self.merged = {"author:@me": [], "reviewed-by:@me": []}
+        self.draft = [
+            {"id": "PRC1", "body": "This strips accents before matching exact names.", "path": "search/tokenize.py",
+             "line": 12, "startLine": None, "originalLine": 12, "outdated": False,
+             "diffHunk": "@@ -10,2 +10,3 @@ def tokenize(text):\n     words = text.split()\n-    return words\n+    words = [strip_accents(w) for w in words]\n+    return [w.lower() for w in words]"},
+            {"id": "PRC2", "body": "nit: unused import", "path": "search/index.py", "line": 2, "startLine": None,
+             "originalLine": 2, "outdated": False, "diffHunk": "@@ -1,1 +1,2 @@\n import re\n+import unicodedata"}]
 
     def graphql(self, query, variables=None):
         q = (variables or {}).get("q", "")
@@ -59,8 +65,18 @@ class DemoGitHub(FakeGitHub):
         if "is:merged" in q:
             nodes = self.merged["reviewed-by:@me" if "reviewed-by:@me" in q else "author:@me"]
             return {"search": {"pageInfo": {"hasNextPage": False, "endCursor": None}, "nodes": copy.deepcopy(nodes)}}
+        if "updatePullRequestReviewComment" in query:
+            for c in self.draft:
+                if c["id"] == variables["id"]:
+                    c["body"] = variables["body"]
+            return {}
+        if "deletePullRequestReviewComment" in query:
+            self.draft = [c for c in self.draft if c["id"] != variables["id"]]
+            return {}
         if "node(id:" in query:
-            return {"node": {"timelineItems": {"nodes": [
+            return {"node": {
+                "pendingReviews": {"nodes": [{"id": "PRR1", "author": {"login": "me"}, "comments": {"nodes": copy.deepcopy(self.draft)}}]},
+                "timelineItems": {"nodes": [
                 {"__typename": "PullRequestCommit", "commit": {"messageHeadline": "Retry failed deliveries",
                                                                 "committedDate": ago(hours=5)}},
                 {"__typename": "PullRequestReview", "state": "CHANGES_REQUESTED", "submittedAt": ago(hours=2),

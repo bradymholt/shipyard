@@ -97,6 +97,12 @@ class Actions(unittest.TestCase):
         with self.assertRaises(actions.ActionError):
             actions.run(RecordingGitHub(), "post_reply", snap(), {"body": "  "})
 
+    def test_edit_draft_comment(self):
+        gh = RecordingGitHub()
+        actions.run(gh, "edit_draft_comment", snap(), {"comment_id": "PRC1", "body": " Better. "})
+        self.assertIn("updatePullRequestReviewComment", gh.calls[0][1])
+        self.assertEqual(gh.calls[0][2], {"id": "PRC1", "body": "Better."})
+
     def test_rerequest_splits_users_and_teams(self):
         gh = RecordingGitHub()
         actions.run(gh, "rerequest_review", snap(), {"reviewers": ["jm", "team:web"]})
