@@ -746,6 +746,11 @@ body.sidebar-open #sidebar { transform: none; visibility: visible; }
 .cv-item textarea { width: 100%; margin-top: 0.375rem; font: 400 0.75rem/1.45 var(--sans); color: var(--fg); background: var(--surface); border: 1px solid var(--border); border-radius: 0.375rem; padding: 0.375rem 0.5rem; resize: vertical; }
 .cv-item textarea:focus { outline: none; border-color: var(--teal); }
 .cv-item .nc-actions button { padding: 0.125rem 0.5rem; font-size: 0.6875rem; }
+.cv-reply { margin-top: 0.375rem; padding-left: 0.625rem; border-left: 2px solid var(--green); }
+.cv-toggle { border: none; background: none; padding: 0; cursor: pointer; }
+.cv-toggle:hover { color: var(--fg); }
+.cv-toggle svg { fill: currentColor; transition: transform .15s; }
+.cv-toggle.collapsed svg { transform: rotate(-90deg); }
 .cv-more { border: none; background: none; padding: 0; font: 500 0.6875rem var(--sans); color: var(--teal); cursor: pointer; }
 .snooze-menu { display: inline-flex; gap: 0.25rem; align-items: center; }
 .snooze-menu select { padding: 0.1875rem 0.5rem; font-size: 0.75rem; }
