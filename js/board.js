@@ -3,7 +3,7 @@ import { $, listBody, LS, narrowViewport, saveStoredSet, state, storedSet } from
 import { AGENT_ICONS, agoSpan, busy, DEFAULT_AGENT_ICON, EMPTY_ICON, esc, fmtCode, ICONS, labelColors, LANE_CHEVRON, LAUNCH_ICON, showError, timeAgo } from "./html.js";
 import { apiCall, apiJson, apiPost, getCurrentRepo, serverStatusHtml, worktreeFor } from "./server.js";
 import { applyServerPrs, fetchMergedPage, githubProblem, MERGED_INITIAL, MERGED_MAX_PAGES_PER_CLICK, MERGED_SEARCHES, MERGED_STEP, mergeMergedLists, ownerType, prKey, viewTargets } from "./data.js";
-import { agentName, awaitingReview, stackParents, ciOk, rollupState, serverPr, hasNewCommitsSinceReview, changedFor, isSnoozed, isUnseen, laneOf, markSeen, matchesFilter, needsYou, nextChip, reviewedMergedItems, reviewItem, reviewLaneOf, reviewRequestedForViewer, sortComparator } from "./prs.js";
+import { agentName, awaitingReview, stackParents, ciOk, rollupState, serverPr, hasNewCommitsSinceReview, hasUnreadComment, changedFor, isSnoozed, isUnseen, laneOf, markSeen, matchesFilter, needsYou, nextChip, reviewedMergedItems, reviewItem, reviewLaneOf, reviewRequestedForViewer, sortComparator } from "./prs.js";
 import { insightsHtml, stackedPanels } from "./insights.js";
 import { maybeShowWelcome } from "./welcome.js";
 import { closeSidebar, openSidebar, PASS_LABELS, renderSidebar, sessionTarget, sidebarKey } from "./sidebar.js";
@@ -324,8 +324,9 @@ function prCard(pr, parent, showAutoMerge = false, reviewMode = false) {
   const basedOn = parent
     ? `<a class="card-stack" href="${esc(parent.url)}" target="_blank" rel="noopener" title="Stacked on #${parent.number}">↳ #${parent.number}</a>`
     : "";
-  const comments = pr.comments.totalCount
-    ? `<span class="comments" title="${pr.comments.totalCount} comments">${ICONS.comment}${pr.comments.totalCount}</span>`
+  const unread = hasUnreadComment(pr);
+  const comments = pr.comments.totalCount || unread
+    ? `<span class="comments${unread ? " unread" : ""}" title="${pr.comments.totalCount} comments${unread ? ", new since you last looked" : ""}">${ICONS.comment}${pr.comments.totalCount || ""}</span>`
     : "";
   const draft = pr.isDraft && reviewMode ? '<span class="draft-pill">Draft</span>' : "";
   const markReady = pr.isDraft && !reviewMode

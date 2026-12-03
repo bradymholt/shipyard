@@ -44,6 +44,12 @@ class DemoGitHub(FakeGitHub):
                  "originalLine": 2, "outdated": False, "diffHunk": "@@ -1,1 +1,2 @@\n import re\n+import unicodedata"}]},
             "PR_o/r_202": {"id": "PRR2", "body": "Thanks! Empty exports still crash (export.py:40).", "comments": []}}
 
+        self.talk = {"PR_o/r_104": [
+            {"id": "IC1", "body": "Is this ready for review?", "createdAt": ago(hours=2), "url": "https://github.com/o/r/pull/104#c1",
+             "author": {"__typename": "User", "login": "jm", "avatarUrl": ""}},
+            {"id": "IC2", "body": "Coverage report: 91%", "createdAt": ago(hours=1), "url": "https://github.com/o/r/pull/104#c2",
+             "author": {"__typename": "Bot", "login": "codecov", "avatarUrl": ""}}]}
+
     def graphql(self, query, variables=None):
         q = (variables or {}).get("q", "")
         if "merged:" in q and ".." in q:
@@ -83,6 +89,7 @@ class DemoGitHub(FakeGitHub):
         if "node(id:" in query:
             d = self.drafts.get(variables["id"])
             return {"node": {
+                "conversation": {"nodes": copy.deepcopy(self.talk.get(variables["id"], []))}, "reviews": {"nodes": []},
                 "pendingReviews": {"nodes": [{"id": d["id"], "body": d["body"], "author": {"login": "me"},
                                               "comments": {"nodes": copy.deepcopy(d["comments"])}}] if d else []}}}
         if "PullRequestAutoMerge(" in query:
@@ -99,6 +106,10 @@ class DemoGitHub(FakeGitHub):
         return super().graphql(query, variables)
 
     def rest(self, method, path, body=None):
+        if path.startswith("/repos/o/r/issues/") and path.endswith("/comments"):
+            self.talk.setdefault(f"PR_o/r_{path.split('/')[-2]}", []).append(
+                {"id": f"IC{len(self.calls)}", "body": body["body"], "createdAt": ago(minutes=0), "url": "",
+                 "author": {"__typename": "User", "login": "me", "avatarUrl": ""}})
         if path.endswith("/compare/h111...h110"):
             return {"ahead_by": 3}
         if path.endswith("/requested_reviewers"):

@@ -1,13 +1,13 @@
-// The PR sidebar: next steps, proposals, the pinned session, and activity.
+// The PR sidebar: next steps, proposals, and the conversation.
 import { $, saveStoredSet, state, storedSet } from "./base.js";
-import { AGENT_ICONS, BACK_ICON, busy, CLOSE_ICON, DEFAULT_AGENT_ICON, esc, fmtCode, GITHUB_ICON, showError } from "./html.js";
+import { AGENT_ICONS, agoSpan, BACK_ICON, busy, CLOSE_ICON, DEFAULT_AGENT_ICON, esc, fmtCode, GITHUB_ICON, showError } from "./html.js";
 import { apiCall, apiGet, apiJson, apiPost, automationHeld, saveSetting, worktreeFor } from "./server.js";
 import { applyServerPrs, prKey } from "./data.js";
-import { agentName, serverPr, serverSteps, failingChecks, findPr, isReviewPr, markMerged, markSeen, markRequested, markReviewed, REVIEW_STATES, rollupState, stageOf } from "./prs.js";
+import { agentName, serverPr, serverSteps, failingChecks, findPr, fromOthers, isReviewPr, markMerged, markSeen, markRequested, markReviewed, REVIEW_STATES, rollupState, stageOf } from "./prs.js";
 import { agentUrl, ciLook, openAgent, openCheckoutButton, openInApp, render } from "./board.js";
 
 // One component whose sections appear when the server is connected, like the
-// worktree icons: Header, Next, Auto-approve.
+// worktree icons: Header, Next, Conversation, Auto-approve.
 export let sidebarKey = null;
 
 const drafts = new Map();       // unsent text (edited replies), by field id
@@ -19,6 +19,9 @@ export const hasUnsentText = () => [...drafts].some(([field, value]) =>
 const shownDiffs = new Set();   // proposals whose diff was shown; Apply fix waits for that
 
 const detailCache = new Map();  // key -> { updatedAt, loading, data, error }
+const replying = new Set();     // comment ids with an open reply box
+const longOpen = new Set();     // comment ids shown in full
+const earlierShown = new Set(); // PR keys showing the whole conversation
 
 
 let lastSidebarHtml = "";
@@ -519,6 +522,63 @@ function nextSection(pr) {
   return `<div class="sb-section"><div class="sb-h">Next${snooze}</div>${html}</div>`;
 }
 
+const REVIEW_VERBS = { APPROVED: "approved", CHANGES_REQUESTED: "requested changes", COMMENTED: "reviewed" };
+const LONG_COMMENT = 600;
+
+// What people said on the PR outside code threads: comments, and reviews that came with a note.
+function conversation(data) {
+  const comments = (data.conversation?.nodes || []).map((c) => ({ ...c, at: c.createdAt }));
+  const reviews = (data.reviews?.nodes || []).filter((r) => r.body?.trim()).map((r) => ({ ...r, at: r.submittedAt, verb: REVIEW_VERBS[r.state] }));
+  return [...comments, ...reviews].filter((c) => c.at && c.author?.__typename !== "Bot").sort((a, b) => a.at.localeCompare(b.at));
+}
+
+function commentHtml(c) {
+  const field = `cv-${c.id}`;
+  const body = c.body || "";
+  const long = body.length > LONG_COMMENT && !longOpen.has(c.id);
+  const mine = !fromOthers(c.author);
+  const reply = replying.has(c.id)
+    ? `${textField(field, `@${c.author.login} `)}<div class="nc-actions">
+        <button type="button" class="nc-run primary" data-pr-action="post_reply" data-field="${esc(field)}" data-reply-to="${esc(c.id)}">Post</button>
+        <button type="button" class="nc-quiet" data-cv-cancel="${esc(c.id)}">Cancel</button></div>`
+    : mine ? "" : `<div class="nc-actions"><button type="button" data-cv-reply="${esc(c.id)}">Reply</button></div>`;
+  return `<div class="cv-item${mine ? " mine" : ""}">
+    <div class="cv-meta">${c.author.avatarUrl ? `<img src="${esc(c.author.avatarUrl)}" alt="">` : ""}<strong>${esc(c.author.login)}</strong>
+      ${c.verb ? `<span>${esc(c.verb)}</span>` : ""}<a href="${esc(c.url || "")}" target="_blank" rel="noopener">${agoSpan(c.at)}</a></div>
+    ${body.trim() ? `<div class="cv-body">${fmtCode(long ? `${body.slice(0, LONG_COMMENT)}…` : body)}</div>` : ""}
+    ${long ? `<button type="button" class="cv-more" data-cv-more="${esc(c.id)}">Show all</button>` : ""}
+    ${reply}</div>`;
+}
+
+// Comments from others since you last said something, to read and answer; never a next step.
+function conversationSection(pr) {
+  const key = prKey(pr);
+  const data = detailCache.get(key)?.data;
+  if (!data?.conversation) return "";
+  const items = conversation(data);
+  const since = [pr.viewerLatestReview?.submittedAt, ...items.filter((c) => !fromOthers(c.author)).map((c) => c.at)]
+    .filter(Boolean).sort().at(-1) || "";
+  const open = items.filter((c) => (fromOthers(c.author) && c.at > since) || replying.has(c.id));
+  if (!open.length) return "";
+  const all = earlierShown.has(key);
+  const shown = all ? items : open;
+  const more = !all && items.length > open.length
+    ? `<button type="button" class="cv-more" data-cv-earlier="${esc(key)}">Show earlier</button>` : "";
+  return `<div class="sb-section"><div class="sb-h">Conversation</div>${shown.map(commentHtml).join("")}${more}</div>`;
+}
+
+// Your reply counts as an answer right away; the timeline read catches up after.
+function noteReply(key, commentId, body) {
+  replying.delete(commentId);
+  const cached = detailCache.get(key);
+  if (cached?.data?.conversation) {
+    cached.data.conversation.nodes.push({ id: `local-${Date.now()}`, body, createdAt: new Date().toISOString(),
+      author: { __typename: "User", login: state.viewer } });
+    if (!cached.loading) cached.updatedAt = null;
+  }
+  loadDetail(key);
+}
+
 const AUTO_BY = { review: "Set by the pre-review", you: "Set by you" };
 
 function autoApproveSection(pr) {
@@ -546,7 +606,7 @@ export function renderSidebar() {
   }
   loadDetail(sidebarKey);
   markSeen(pr);
-  const html = sidebarHeader(pr) + nextSection(pr) + autoApproveSection(pr);
+  const html = sidebarHeader(pr) + nextSection(pr) + conversationSection(pr) + autoApproveSection(pr);
   if (html === lastSidebarHtml) return;
   // Re-rendering on every pushed update must not eat what you're typing.
   const active = document.activeElement;
@@ -627,6 +687,21 @@ $("#sidebar").addEventListener("click", async (e) => {
     if (box) box.value = btn.dataset.text;
     return;
   }
+  if ((btn = t("[data-cv-reply]"))) {
+    replying.add(btn.dataset.cvReply);
+    renderSidebar();
+    const box = $("#sidebar").querySelector(`textarea[data-field="cv-${CSS.escape(btn.dataset.cvReply)}"]`);
+    box?.focus();
+    box?.setSelectionRange(box.value.length, box.value.length);
+    return;
+  }
+  if ((btn = t("[data-cv-cancel]"))) {
+    replying.delete(btn.dataset.cvCancel);
+    drafts.delete(`cv-${btn.dataset.cvCancel}`);
+    return renderSidebar();
+  }
+  if ((btn = t("[data-cv-more]"))) { longOpen.add(btn.dataset.cvMore); return renderSidebar(); }
+  if ((btn = t("[data-cv-earlier]"))) { earlierShown.add(btn.dataset.cvEarlier); return renderSidebar(); }
   if ((btn = t("[data-show-diff]"))) { shownDiffs.add(btn.dataset.showDiff); return renderSidebar(); }
   if ((btn = t("[data-copy]"))) {
     const card = (serverPr(pr)?.cards || []).find((c) => String(c.id) === btn.dataset.copy);
@@ -710,6 +785,7 @@ $("#sidebar").addEventListener("click", async (e) => {
       if (!finishing) show();
       if (data?.merged === "merged" && pr) markMerged(pr);
       if (data?.merged === "auto_merge" && pr) pr.autoMergeRequest = { enabledAt: new Date().toISOString() };
+      if (btn.dataset.replyTo) noteReply(key, btn.dataset.replyTo, payload.body);
       if (action === "edit_draft_comment" || action === "delete_draft_comment" || action === "submit_draft_review") updateDraft(key, action, payload);
       if (action === "submit_draft_review") {
         drafts.delete(`${field}-event`);

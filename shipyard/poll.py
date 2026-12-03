@@ -43,7 +43,7 @@ DETAIL_FIELDS = """
   reviewDecision mergeable mergeStateStatus
   labels(first: 10) { nodes { name color } }
   viewerCanEnableAutoMerge viewerCanDisableAutoMerge
-  comments(last: 10) { totalCount nodes { createdAt author { login } } }
+  comments(last: 10) { totalCount nodes { createdAt author { __typename login } } }
   autoMergeRequest { enabledAt }
   viewerLatestReview { databaseId state submittedAt commit { oid } onBehalfOf(first: 1) { nodes { slug } } }
   reviewRequests(first: 20) { nodes { requestedReviewer {
@@ -103,7 +103,7 @@ query($q: String!, $after: String, $first: Int!) {
       repository { nameWithOwner }
       author { login avatarUrl }
       reviewDecision
-      comments(last: 10) { totalCount nodes { createdAt author { login } } }
+      comments(last: 10) { totalCount nodes { createdAt author { __typename login } } }
       viewerLatestReview { state submittedAt commit { oid } onBehalfOf(first: 1) { nodes { slug } } }
       reviewRequests(first: 10) { nodes { requestedReviewer {
         __typename ... on User { login avatarUrl } ... on Bot { login avatarUrl } ... on Team { slug name } } } }
@@ -146,6 +146,9 @@ TIMELINE_QUERY = """
 query($id: ID!) { node(id: $id) { ... on PullRequest {
   pendingReviews: reviews(first: 5, states: [PENDING]) { nodes { id body author { login }
     comments(first: 100) { nodes { id body path line startLine originalLine outdated diffHunk } } } }
+  conversation: comments(last: 10) { nodes { id body createdAt url author { __typename login avatarUrl } } }
+  reviews(last: 10, states: [APPROVED, CHANGES_REQUESTED, COMMENTED]) { nodes {
+    id body state submittedAt url author { __typename login avatarUrl } } }
 } } }"""
 
 BASE_CHECKS_QUERY = """
@@ -362,7 +365,8 @@ def page_pr(node):
     comments = node.get("comments") or {}
     return {
         **{k: node.get(k) for k in PAGE_FIELDS},
-        "latestReviews": {"nodes": [{"state": r.get("state"), "author": r.get("author"), "commit": r.get("commit")}
+        "latestReviews": {"nodes": [{"state": r.get("state"), "author": r.get("author"), "commit": r.get("commit"),
+                                     "submittedAt": r.get("submittedAt"), "hasBody": bool((r.get("body") or "").strip())}
                                     for r in (node.get("latestReviews") or {}).get("nodes") or []]},
         "comments": {"totalCount": comments.get("totalCount") or 0},
         "recentComments": {"nodes": comments.get("nodes") or []},
