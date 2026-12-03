@@ -172,6 +172,7 @@ class Orchestrator:
         self.stacks = {}  # PR key -> the open PR it's stacked on and how far behind it the branch is
         self.behind_cache = {}  # (repo, parent head, child head) -> commits the child is missing
         self.base_checks = {}  # (repo, base branch) -> (when it was read, the checks failing on its head)
+        self.approvals = {}  # (repo, head) -> (when it was read, the fork's workflow runs waiting for approval)
         self.base_failures = {}  # PR key -> its failing checks that fail on the base too
         self.recent_merged = {kind: [] for kind in MERGED_SEARCHES}
         self.merged_version = 0  # bumped when recent_merged changes, so the page gets it only then
@@ -353,6 +354,7 @@ class Orchestrator:
                     self.ensure_pin(snap)
         self.refresh_stacks()
         self.refresh_base_failures()
+        self.refresh_approvals()
         self.status = {"github": "ok", "lastPoll": now_iso()}
         self.db.set_poll_memory({**self.poller.memory(), "viewer": viewer, "lastPoll": self.status["lastPoll"]})
         self.publish()  # open PRs first; merged history goes out as its own event
@@ -404,6 +406,29 @@ class Orchestrator:
                 found[snap["key"]] = {"failing_on_base": names}
         self.base_checks = {pair: seen for pair, seen in bases.items() if seen[0] is not None}
         self.base_failures = found
+
+    def refresh_approvals(self):
+        """The workflow runs on each open fork PR's head that wait for a maintainer to approve
+        them. Approving can happen on GitHub too, so each head is asked again after a while."""
+        now, found = time.monotonic(), {}
+        for snap in self.db.prs():
+            if snap.get("state") != "OPEN" or snap.get("dropped") or snap["mine"] or not snap.get("fork"):
+                continue
+            pair = (snap["repo"], snap.get("head"))
+            at, runs = self.approvals.get(pair, (None, []))
+            if at is None or now - at > BASE_CHECKS_SECONDS:
+                try:
+                    out = self.github.rest("GET", f"/repos/{pair[0]}/actions/runs?head_sha={pair[1]}&status=action_required")
+                    at, runs = now, [{"id": r["id"], "name": r.get("name")} for r in (out or {}).get("workflow_runs") or []
+                                     if r.get("event") in ("pull_request", "pull_request_target")]
+                except Exception as e:
+                    print(f"Warning: reading {snap['key']}'s workflow runs failed: {e}")
+            if at is not None:
+                found[pair] = (at, runs)
+        self.approvals = found
+
+    def approval_runs(self, snap):
+        return self.approvals.get((snap["repo"], snap.get("head")), (None, []))[1]
 
     def ingest(self, snap):
         prev = self.db.pr(snap["key"])
@@ -997,6 +1022,8 @@ class Orchestrator:
             return self.queue_rerun(snap, card_id, e.runs)
         if action == "update_branch":
             self.stacks.pop(key, None)
+        if action == "approve_workflows":
+            self.approvals.pop((snap["repo"], snap.get("head")), None)
         if action == "rerequest_review":
             # Next steps come from the snapshot, so record the request before the poll sees it.
             requested = snap.get("requested") or []
@@ -1398,7 +1425,8 @@ class Orchestrator:
         for snap in self.db.prs():
             key = snap["key"]
             on_base = {} if "failing" in (snap.get("pending") or {}) else self.base_failures.get(key, {})
-            view = {**snap, **(snap.get("pending") or {}), **self.stacks.get(key, {}), **on_base}
+            view = {**snap, **(snap.get("pending") or {}), **self.stacks.get(key, {}), **on_base,
+                    "approval_runs": self.approval_runs(snap)}
             pin = self.db.pin(key)
             session = None
             if pin and pin.get("session_id") and pin.get("path"):
