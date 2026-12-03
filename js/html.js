@@ -41,6 +41,69 @@ export const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&a
 // esc() runs first, so the code content is already HTML-safe.
 export const fmtCode = (s) => esc(s).replace(/`([^`]+)`/g, "<code>$1</code>");
 
+// Inline Markdown on one line of text. Code spans come out first so nothing inside them is formatted;
+// everything else is escaped before any tag is added, and links only go to http(s) URLs.
+function mdInline(s) {
+  return String(s).split(/(`[^`\n]+`)/).map((part, i) => {
+    if (i % 2) return `<code>${esc(part.slice(1, -1))}</code>`;
+    return esc(part)
+      .replace(/!?\[([^\]\n]*)\]\((https?:\/\/[^\s)]+)\)/g, (_, text, url) =>
+        `<a href="${url}" target="_blank" rel="noopener">${text || "image"}</a>`)
+      .replace(/(^|[\s(])(https?:\/\/[^\s<)]*[^\s<).,;:!?])/g, '$1<a href="$2" target="_blank" rel="noopener">$2</a>')
+      .replace(/\*\*(?=\S)(.+?)\*\*|__(?=\S)(.+?)__/g, (_, a, b) => `<strong>${a ?? b}</strong>`)
+      .replace(/(^|[^\w*])\*(?=\S)([^*\n]+?)\*(?!\w)|(^|[^\w])_(?=\S)([^_\n]+?)_(?!\w)/g,
+        (_, p1, a, p2, b) => `${p1 ?? p2}<em>${a ?? b}</em>`)
+      .replace(/~~(?=\S)(.+?)~~/g, "<del>$1</del>");
+  }).join("");
+}
+
+// The Markdown a PR comment usually holds: paragraphs, lists, quotes, code blocks, and headings.
+export function fmtMarkdown(src) {
+  const lines = String(src ?? "").replace(/\r\n?/g, "\n").split("\n");
+  const out = [];
+  let para = [];
+  const flush = () => { if (para.length) out.push(`<p>${para.map(mdInline).join("<br>")}</p>`); para = []; };
+  for (let i = 0; i < lines.length; i++) {
+    const line = lines[i];
+    const fence = line.match(/^\s*(```|~~~)/);
+    if (fence) {
+      flush();
+      const code = [];
+      while (++i < lines.length && !lines[i].trim().startsWith(fence[1])) code.push(lines[i]);
+      out.push(`<pre><code>${esc(code.join("\n"))}</code></pre>`);
+    } else if (/^\s*$/.test(line)) {
+      flush();
+    } else if (/^\s*(\*\s*\*\s*\*|-\s*-\s*-|_\s*_\s*_)[\s*_-]*$/.test(line)) {
+      flush();
+      out.push("<hr>");
+    } else if (/^#{1,6}\s/.test(line)) {
+      flush();
+      out.push(`<p><strong>${mdInline(line.replace(/^#+\s+|\s+#+\s*$/g, ""))}</strong></p>`);
+    } else if (/^\s*>/.test(line)) {
+      flush();
+      const quoted = [];
+      for (; i < lines.length && /^\s*>/.test(lines[i]); i++) quoted.push(lines[i].replace(/^\s*>\s?/, ""));
+      i--;
+      out.push(`<blockquote>${fmtMarkdown(quoted.join("\n"))}</blockquote>`);
+    } else if (/^\s*([-*+]|\d+[.)])\s+/.test(line)) {
+      flush();
+      const ordered = /^\s*\d/.test(line);
+      const items = [];
+      for (; i < lines.length && /^\s*([-*+]|\d+[.)])\s+/.test(lines[i]) && /^\s*\d/.test(lines[i]) === ordered; i++) {
+        const text = lines[i].replace(/^\s*([-*+]|\d+[.)])\s+/, "");
+        const task = text.match(/^\[([ xX])\]\s+/);
+        items.push(`<li>${task ? (task[1] === " " ? "☐ " : "☑ ") : ""}${mdInline(task ? text.slice(task[0].length) : text)}</li>`);
+      }
+      i--;
+      out.push(ordered ? `<ol>${items.join("")}</ol>` : `<ul>${items.join("")}</ul>`);
+    } else {
+      para.push(line);
+    }
+  }
+  flush();
+  return out.join("");
+}
+
 export function timeAgo(iso) {
   const secs = Math.floor((Date.now() - new Date(iso).getTime()) / 1000);
   const units = [[31536000, "year"], [2592000, "month"], [604800, "week"], [86400, "day"], [3600, "hour"], [60, "minute"]];

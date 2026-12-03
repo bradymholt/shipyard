@@ -45,7 +45,7 @@ class DemoGitHub(FakeGitHub):
             "PR_o/r_202": {"id": "PRR2", "body": "Thanks! Empty exports still crash (export.py:40).", "comments": []}}
 
         self.talk = {"PR_o/r_104": [
-            {"id": "IC1", "body": "Is this ready for review?<!-- tracker:abc -->", "createdAt": ago(hours=2), "url": "https://github.com/o/r/pull/104#c1",
+            {"id": "IC1", "body": "Is this **ready** for review?<!-- tracker:abc -->", "createdAt": ago(hours=2), "url": "https://github.com/o/r/pull/104#c1",
              "author": {"__typename": "User", "login": "jm", "avatarUrl": ""}},
             {"id": "IC2", "body": "Coverage report: 91%", "createdAt": ago(hours=1), "url": "https://github.com/o/r/pull/104#c2",
              "author": {"__typename": "Bot", "login": "codecov", "avatarUrl": ""}},
