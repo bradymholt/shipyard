@@ -144,30 +144,21 @@ query($q: String!, $after: String) {
 # What the page's sidebar lists under Activity, read when it opens.
 TIMELINE_QUERY = """
 query($id: ID!) { node(id: $id) { ... on PullRequest {
-  author { login } createdAt bodyHTML
-  reviewThreads(first: 50) { nodes {
-    id isResolved isOutdated path line startLine diffSide
-    opener: comments(first: 1) { nodes { diffHunk } }
-    comments(first: 50) { nodes { id databaseId url createdAt body bodyHTML author { login } ...Reactions } }
-  } }
-  pendingReviews: reviews(first: 5, states: [PENDING]) { nodes { id body author { login }
-    comments(first: 100) { nodes { id body path line originalLine outdated diffHunk } } } }
-  timelineItems(last: 50, itemTypes: [PULL_REQUEST_COMMIT, PULL_REQUEST_REVIEW, REVIEW_REQUESTED_EVENT,
+  timelineItems(last: 30, itemTypes: [PULL_REQUEST_COMMIT, PULL_REQUEST_REVIEW, REVIEW_REQUESTED_EVENT,
       ISSUE_COMMENT, READY_FOR_REVIEW_EVENT, CONVERT_TO_DRAFT_EVENT, MERGED_EVENT,
       HEAD_REF_FORCE_PUSHED_EVENT, REVIEW_DISMISSED_EVENT]) { nodes {
     __typename
     ... on PullRequestCommit { commit { messageHeadline committedDate author { user { login } name } } }
-    ... on PullRequestReview { id state submittedAt url bodyHTML author { login } ...Reactions }
+    ... on PullRequestReview { state submittedAt author { login } }
     ... on ReviewRequestedEvent { createdAt actor { login } requestedReviewer { ... on User { login } ... on Bot { login } ... on Team { name } } }
-    ... on IssueComment { id createdAt url bodyHTML author { login } ...Reactions }
+    ... on IssueComment { createdAt author { login } }
     ... on ReadyForReviewEvent { createdAt actor { login } }
     ... on ConvertToDraftEvent { createdAt actor { login } }
     ... on MergedEvent { createdAt actor { login } }
     ... on HeadRefForcePushedEvent { createdAt actor { login } }
     ... on ReviewDismissedEvent { createdAt actor { login } }
   } }
-} } }
-fragment Reactions on Reactable { reactionGroups { content viewerHasReacted reactors { totalCount } } }"""
+} } }"""
 
 BASE_CHECKS_QUERY = """
 query($owner: String!, $name: String!, $ref: String!) {

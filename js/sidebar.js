@@ -1,6 +1,6 @@
 // The PR sidebar: next steps, proposals, the pinned session, and activity.
 import { $, saveStoredSet, state, storedSet } from "./base.js";
-import { AGENT_ICONS, agoSpan, BACK_ICON, busy, clip, CLOSE_ICON, COLLAPSE_ICON, DEFAULT_AGENT_ICON, esc, EXPAND_ICON, fmtCode, GITHUB_ICON, safeHtml, showError, timeAgo } from "./html.js";
+import { AGENT_ICONS, agoSpan, BACK_ICON, busy, clip, CLOSE_ICON, DEFAULT_AGENT_ICON, esc, fmtCode, GITHUB_ICON, showError, timeAgo } from "./html.js";
 import { apiCall, apiGet, apiJson, apiPost, automationHeld, saveSetting, worktreeFor } from "./server.js";
 import { prKey } from "./data.js";
 import { agentName, serverPr, serverSteps, failingChecks, findPr, isReviewPr, markMerged, markSeen, markRequested, markReviewed, REVIEW_STATES, rollupState, stageOf } from "./prs.js";
@@ -23,20 +23,6 @@ const detailCache = new Map();  // key -> { updatedAt, loading, data, error }
 let sessionChoices = null;      // { key, sessions } while the re-pin picker is open
 
 let lastSidebarHtml = "";
-
-// Expanded, the sidebar widens and splits into sections, so comments and threads have room.
-const WIDE_KEY = "ghpr.sidebarWide";
-let wide = (() => { try { return localStorage.getItem(WIDE_KEY) === "1"; } catch { return false; } })();
-let section = "next";
-const SECTIONS = { next: "Next", draft: "My draft review", conversation: "Conversation", threads: "Threads", checks: "Checks" };
-const checkLogs = new Map();  // key -> { failing, loading, data, error }, read when Checks shows
-const showResolved = new Set();  // PR keys whose resolved threads are shown
-
-function setWide(on) {
-  wide = on;
-  try { localStorage.setItem(WIDE_KEY, on ? "1" : "0"); } catch { /* private mode */ }
-  document.body.classList.toggle("sidebar-wide", on);
-}
 
 const AUTO_HELD_LABELS = { approve: "Auto-approve", rerun_checks: "Auto re-run", apply_fix: "Auto-fix",
   enable_auto_merge: "Auto-merge" };
@@ -88,7 +74,6 @@ const HOW_PINNED = { "pr-url": "opened this PR", branch: "ran gh pr create for t
 
 export function openSidebar(key) {
   sidebarKey = key;
-  document.body.classList.toggle("sidebar-wide", wide);
   sessionChoices = null;
   document.body.classList.add("sidebar-open");
   render();
@@ -100,17 +85,6 @@ export function closeSidebar() {
   sidebarKey = null;
   document.body.classList.remove("sidebar-open");
   render();
-}
-
-// Actions that change what the timeline read shows; a reaction doesn't touch the PR's updatedAt.
-const DETAIL_ACTIONS = new Set(["post_reply", "resolve_thread", "react", "edit_draft_comment", "delete_draft_comment",
-  "submit_draft_review", "discard_draft_review", "apply_suggestion", "add_draft_comment"]);
-const DRAFT_TEXT = new Set(["edit_draft_comment", "submit_draft_review", "add_draft_comment"]);
-
-function refreshDetail(key) {
-  const cached = detailCache.get(key);
-  if (cached && !cached.loading) cached.updatedAt = null;
-  loadDetail(key);
 }
 
 // The timeline is read on demand, once per PR update.
@@ -190,8 +164,6 @@ function sidebarHeader(pr) {
   const cp = serverPr(pr);
   const wt = worktreeFor(pr);
   const comments = pr.comments?.totalCount || 0;
-  const open = serverPr(pr)?.openThreads || 0;
-  const jump = (to, text) => wide ? `<span>${text}</span>` : `<button type="button" class="sb-jump" data-section="${to}">${text}</button>`;
   const size = pr.additions != null
     ? `<span><span class="f-add">+${pr.additions}</span> <span class="f-del">−${pr.deletions}</span> · ${pr.changedFiles} file${pr.changedFiles === 1 ? "" : "s"}</span>` : "";
   let launch = `<a class="wt-link" href="${esc(pr.url)}" target="_blank" rel="noopener" title="Open on GitHub">${GITHUB_ICON}<span>GitHub</span></a>`;
@@ -204,11 +176,10 @@ function sidebarHeader(pr) {
     <div class="sb-top">
       <button type="button" class="sb-back" data-close>${BACK_ICON}Board</button>
       <div class="sb-where">${esc(pr.repository?.nameWithOwner || "")} · #${pr.number} · ${esc(pr.headRefName || "")}</div>
-      <button type="button" class="sb-close sb-expand" data-expand title="${wide ? "Collapse" : "Expand to read comments and threads"}" aria-label="${wide ? "Collapse" : "Expand"}" aria-pressed="${wide}">${wide ? COLLAPSE_ICON : EXPAND_ICON}</button>
       <button type="button" class="sb-close" data-close title="Close (Esc)" aria-label="Close">${CLOSE_ICON}</button>
     </div>
     <div class="sb-title"><a href="${esc(pr.url)}" target="_blank" rel="noopener">${fmtCode(pr.title)}</a></div>
-    <div class="sb-state"><span>${esc(stageOf(pr))}</span>${checksText(pr)}${size}${comments ? jump("conversation", `${comments} comment${comments === 1 ? "" : "s"}`) : ""}${open ? jump("threads", `${open} open thread${open === 1 ? "" : "s"}`) : ""}</div>
+    <div class="sb-state"><span>${esc(stageOf(pr))}</span>${checksText(pr)}${size}${comments ? `<span>${comments} comment${comments === 1 ? "" : "s"}</span>` : ""}</div>
     <div class="sb-launch">${launch}</div>`;
 }
 
@@ -237,12 +208,12 @@ function proposalHtml(pr, card, p, i, bare = false, lead = false) {
   if (p.action === "finish_on_github") {
     const n = p.payload?.comments || 0;
     const drafted = p.payload?.error ? esc(p.payload.error)
-      : n ? `Drafted on GitHub as a pending review with ${n} comment${n === 1 ? "" : "s"}, visible only to you. Edit it here or on GitHub, then submit.`
-      : "Drafted on GitHub as a pending review with only a summary, visible only to you. Edit it here or on GitHub, then submit.";
+      : n ? `Drafted on GitHub as a pending review with ${n} comment${n === 1 ? "" : "s"}, visible only to you. Edit it there, then submit.`
+      : "Drafted on GitHub as a pending review with only a summary, visible only to you. It has no line comments, so it shows only in Review changes on the Files changed tab. Edit it there, then submit.";
     return `
     <div class="nc-proposal">
       <p class="nc-reason">${drafted}</p>
-      <div class="nc-actions">${p.payload?.error ? "" : `<button type="button" class="primary" data-section="draft">Edit draft review</button>`}<a class="btn-link${p.payload?.error ? " primary" : ""}" href="${esc(`${pr.url}/files`)}" target="_blank" rel="noopener">Finish review on GitHub</a></div>
+      <div class="nc-actions"><a class="btn-link primary" href="${esc(`${pr.url}/files`)}" target="_blank" rel="noopener">Finish review on GitHub</a></div>
     </div>`;
   }
   const field = `c${card.id}-${i}`;
@@ -299,7 +270,8 @@ function serverCardHtml(pr, card, first) {
   const cls = `next-card${first ? " first" : ""}`;
   const dismiss = `<button type="button" class="sb-close nc-x" data-dismiss="${card.id}" title="Dismiss" aria-label="Dismiss">${CLOSE_ICON}</button>`;
   const title = esc(PASS_LABELS[card.pass] || card.title || "Next");
-  const viewLog = card.pass === "ci_failed" && failingChecks(pr).length ? `<button type="button" data-section="checks">View log</button>` : "";
+  const viewLog = card.pass === "ci_failed" && failingChecks(pr)[0]?.url
+    ? `<a class="btn-link" href="${esc(failingChecks(pr)[0].url)}" target="_blank" rel="noopener">View log</a>` : "";
   // Whether a re-run makes sense can hinge on what only you know (say, you freed a quota).
   const rerun = (card.proposals || []).some((p) => p.action === "rerun_checks") ? ""
     : card.auto_wait?.manual ? cancelWaitButton(card)
@@ -394,7 +366,7 @@ function derivedCardHtml(pr, chip) {
       : pr.reviewDecision === "CHANGES_REQUESTED" ? "requested changes" : "left review comments";
     body = `${chip.reviewers.join(", ")} ${verb}${open ? ` · ${open} open thread${open === 1 ? "" : "s"}` : ""}.`;
     actionsHtml = (chip.approval ? afterApprovalButton(pr) : "") + promptButton(pr, "address_feedback", "Address", chip.approval ? "" : "primary") + (chip.approval
-      ? `<button type="button" data-section="conversation">Read the review</button>` : rerequest);
+      ? `<a class="btn-link" href="${esc(pr.url)}" target="_blank" rel="noopener">View on GitHub</a>` : rerequest);
   } else if (chip.kind === "resolve_conflicts") {
     body = `This branch conflicts with ${pr.baseRefName || "its base"}, so it can't merge until they're resolved.`;
     actionsHtml = `<button type="button" class="nc-run primary" data-run-pass="conflicts">Fix conflicts</button>` + promptButton(pr, "resolve_conflicts", "Resolve");
@@ -420,7 +392,7 @@ function derivedCardHtml(pr, chip) {
         quiet: `@${pr.author?.login} updated this after your review but hasn't asked you to look again.`,
       }[chip.unasked] || "The author asked you to look again." }[chip.kind];
     actionsHtml = runPassButton(PASS_FOR_CHIP[chip.kind], "primary") + continueButton(pr)
-      + (chip.kind === "fix_ci" && failingChecks(pr).length ? `<button type="button" data-section="checks">View log</button>` : "");
+      + (chip.kind === "fix_ci" && failingChecks(pr)[0]?.url ? `<a class="btn-link" href="${esc(failingChecks(pr)[0].url)}" target="_blank" rel="noopener">View log</a>` : "");
   } else {
     return "";
   }
@@ -550,303 +522,6 @@ function activitySection(pr) {
     `<li><span class="act-when">${agoSpan(e.at)}</span><span>${e.shipyard ? '<span class="act-shipyard">Shipyard</span> ' : ""}${esc(e.text)}</span></li>`).join("")}</ul></div>`;
 }
 
-function detailState(key) {
-  const d = detailCache.get(key);
-  if (d?.data) return null;
-  return `<div class="sb-empty">${d?.error ? `Couldn't read the PR from GitHub: ${esc(d.error)}` : "Reading the PR from GitHub…"}</div>`;
-}
-
-const REVIEW_VERBS = { APPROVED: "approved", CHANGES_REQUESTED: "requested changes", COMMENTED: "reviewed", DISMISSED: "reviewed (dismissed)" };
-
-// Comments and reviews with something to read get a box; the rest of the timeline stays one line each.
-function conversationItems(pr, d) {
-  const items = [];
-  const who = (x) => x?.login ? `@${x.login}` : "someone";
-  for (const n of d?.timelineItems?.nodes || []) {
-    if (n.__typename === "IssueComment") {
-      items.push({ at: n.createdAt, box: true, who: who(n.author), verb: "commented", html: n.bodyHTML, url: n.url, node: n });
-    } else if (n.__typename === "PullRequestReview") {
-      // A reply in a review thread is its own empty COMMENTED review; Threads shows those.
-      if (!n.bodyHTML && n.state === "COMMENTED") continue;
-      items.push({ at: n.submittedAt, box: !!n.bodyHTML, who: who(n.author), verb: REVIEW_VERBS[n.state] || "reviewed",
-        state: n.state, html: n.bodyHTML, url: n.url, node: n });
-    }
-  }
-  const rich = new Set(["IssueComment", "PullRequestReview"]);
-  const events = timelineEntries({ timelineItems: { nodes: (d?.timelineItems?.nodes || []).filter((n) => !rich.has(n.__typename)) } });
-  items.push(...events, ...(serverPr(pr)?.activity || []).map((a) => ({ at: a.at, text: a.text, shipyard: true })));
-  if (d?.createdAt) items.push({ at: d.createdAt, box: true, who: who(d.author), verb: "opened the PR", html: d.bodyHTML || "<p><em>No description.</em></p>", url: pr.url });
-  return items.filter((e) => e.at).sort((a, b) => new Date(b.at) - new Date(a.at));
-}
-
-function conversationPane(pr) {
-  const key = prKey(pr);
-  const loading = detailState(key);
-  if (loading) return loading;
-  const field = `cv-${key}`;
-  const compose = `<div class="cv-compose">${textField(field, "")}<div class="nc-actions">
-    <button type="button" class="nc-run primary" data-pr-action="post_reply" data-field="${esc(field)}">Comment</button>
-    <span class="sb-empty">Posts on the PR as you.</span></div></div>`;
-  return compose + `<ol class="cv">${conversationItems(pr, detailCache.get(key).data).map((e) => e.box
-    ? `<li class="cv-box${e.state ? ` cv-${e.state.toLowerCase()}` : ""}"><div class="cv-h"><strong>${esc(e.who)}</strong> ${esc(e.verb)}
-        <span class="cv-aside">${agoSpan(e.at)}${e.url ? ` · <a href="${esc(e.url)}" target="_blank" rel="noopener">GitHub</a>` : ""}</span></div>
-        <div class="md">${safeHtml(e.html)}</div>
-        ${e.node ? `<div class="cv-foot">${reactionsHtml(e.node)}${e.who !== `@${state.viewer}` && e.who !== "someone"
-          ? `<button type="button" class="nc-quiet" data-quote="${esc(field)}" data-who="${esc(e.who)}">Reply</button>` : ""}</div>` : ""}</li>`
-    : `<li class="cv-event"><span class="act-when">${agoSpan(e.at)}</span><span>${e.shipyard ? '<span class="act-shipyard">Shipyard</span> ' : ""}${esc(e.text || `${e.who} ${e.verb}`)}</span></li>`).join("")}</ol>`;
-}
-
-const REACTION_EMOJI = { THUMBS_UP: "👍", THUMBS_DOWN: "👎", LAUGH: "😄", HOORAY: "🎉", CONFUSED: "😕", HEART: "❤️", ROCKET: "🚀", EYES: "👀" };
-
-// The reactions a comment has, each a toggle for yours, and a 👍 to add when it has none from you.
-function reactionsHtml(node) {
-  if (!node?.id) return "";
-  const groups = (node.reactionGroups || []).filter((g) => g.reactors?.totalCount && REACTION_EMOJI[g.content]);
-  if (!groups.some((g) => g.content === "THUMBS_UP")) groups.unshift({ content: "THUMBS_UP", viewerHasReacted: false, reactors: { totalCount: 0 } });
-  return `<span class="cv-reactions">${groups.map((g) =>
-    `<button type="button" class="nc-run cv-react${g.viewerHasReacted ? " on" : ""}" data-pr-action="react" data-subject="${esc(node.id)}"
-      data-content="${g.content}"${g.viewerHasReacted ? " data-remove" : ""} aria-pressed="${!!g.viewerHasReacted}"
-      title="${g.viewerHasReacted ? "Remove your reaction" : "React"}">${REACTION_EMOJI[g.content]}${g.reactors.totalCount ? ` ${g.reactors.totalCount}` : ""}</button>`).join("")}</span>`;
-}
-
-const HUNK_LINES = 6;
-
-function hunkHtml(hunk) {
-  const lines = (hunk || "").split("\n").filter((l) => l && !l.startsWith("@@")).slice(-HUNK_LINES);
-  if (!lines.length) return "";
-  return `<pre class="th-hunk">${lines.map((l) => `<span class="${l[0] === "+" ? "add" : l[0] === "-" ? "del" : ""}">${esc(l) || " "}</span>`).join("")}</pre>`;
-}
-
-// A reviewer's ```suggestion block, which replaces the commented lines when applied.
-function suggestionOf(body) {
-  const m = /```suggestion[^\n]*\n([\s\S]*?)```/.exec((body || "").replace(/\r\n/g, "\n"));
-  return m ? m[1].replace(/\n$/, "") : null;
-}
-
-function applyButtons(pr, t, c) {
-  const text = suggestionOf(c.body);
-  if (text === null || t.isResolved || t.isOutdated || !t.line || t.diffSide === "LEFT" || pr.author?.login !== state.viewer) return "";
-  const data = `data-pr-action="apply_suggestion" data-path="${esc(t.path)}" data-line="${t.line}" data-start-line="${t.startLine || t.line}"
-    data-suggestion="${esc(text)}" data-author="${esc(c.author?.login || "")}" data-thread-id="${esc(t.id)}"`;
-  return `<button type="button" class="nc-run" ${data}>Apply suggestion</button>
-    <button type="button" class="nc-run" ${data} data-resolve>Apply and resolve</button>`;
-}
-
-function threadHtml(pr, t) {
-  const comments = t.comments?.nodes || [];
-  const last = comments[comments.length - 1];
-  const aside = t.isResolved ? "Resolved" : last?.author?.login ? `Last from @${esc(last.author.login)}` : "";
-  return `<div class="th${t.isResolved ? " resolved" : ""}"><div class="th-h"><span class="th-path">${esc(t.path || "")}${t.line ? `:${esc(t.line)}` : ""}</span>
-      ${t.isOutdated ? '<span class="th-tag">Outdated</span>' : ""}
-      <span class="cv-aside">${aside}${comments[0]?.url ? ` · <a href="${esc(comments[0].url)}" target="_blank" rel="noopener">GitHub</a>` : ""}</span></div>
-    ${hunkHtml(t.opener?.nodes?.[0]?.diffHunk)}
-    ${comments.map((c) => `<div class="th-c"><div class="cv-h"><strong>@${esc(c.author?.login || "ghost")}</strong><span class="cv-aside">${agoSpan(c.createdAt)}</span></div>
-      <div class="md">${safeHtml(c.bodyHTML)}</div><div class="cv-foot">${reactionsHtml(c)}${applyButtons(pr, t, c)}</div></div>`).join("")}
-    ${threadActions(t, comments[0])}</div>`;
-}
-
-function threadActions(t, first) {
-  const thread = `data-thread-id="${esc(t.id)}"`;
-  if (t.isResolved) {
-    return `<div class="nc-actions"><button type="button" class="nc-run" data-pr-action="resolve_thread" ${thread} data-unresolve>Reopen</button></div>`;
-  }
-  const field = `th-${t.id}`;
-  const reply = first?.databaseId ? `data-comment-id="${first.databaseId}" ${thread} data-field="${esc(field)}"` : "";
-  return `<div class="th-reply">${reply ? textField(field, "") : ""}<div class="nc-actions">
-    ${reply ? `<button type="button" class="nc-run primary" data-pr-action="post_reply" ${reply}>Reply</button>
-      <button type="button" class="nc-run" data-pr-action="post_reply" ${reply} data-resolve>Reply and resolve</button>` : ""}
-    <button type="button" class="nc-run" data-pr-action="resolve_thread" ${thread}>Resolve</button></div></div>`;
-}
-
-const threadLatest = (t) => { const c = t.comments?.nodes || []; return c[c.length - 1]?.createdAt || ""; };
-
-function threadsPane(pr) {
-  const key = prKey(pr);
-  const loading = detailState(key);
-  if (loading) return loading;
-  const all = [...(detailCache.get(key).data.reviewThreads?.nodes || [])].sort((a, b) => threadLatest(b).localeCompare(threadLatest(a)));
-  const open = all.filter((t) => !t.isResolved);
-  const resolved = all.filter((t) => t.isResolved);
-  if (!all.length) return `<div class="sb-empty">No review threads.</div>`;
-  const shown = showResolved.has(key);
-  return (open.length ? open.map((t) => threadHtml(pr, t)).join("") : `<div class="sb-empty">No open threads.</div>`)
-    + (resolved.length ? `<div class="nc-actions"><button type="button" class="nc-quiet" data-show-resolved>${shown ? "Hide" : "Show"} ${resolved.length} resolved</button></div>`
-      + (shown ? resolved.map((t) => threadHtml(pr, t)).join("") : "") : "");
-}
-
-const myPending = (d) => (d?.pendingReviews?.nodes || []).find((r) => r.author?.login === state.viewer);
-const polledPending = (pr) => (pr.pendingReviews?.nodes || []).some((r) => r.author?.login === state.viewer);
-
-// The pre-review's card holds the verdict it recommended; submitting here finishes that card.
-function draftCard(pr) {
-  const card = (serverPr(pr)?.cards || []).find((c) => (c.proposals || []).some((p) => p.action === "finish_on_github"));
-  return card && { id: card.id, event: card.proposals.find((p) => p.action === "finish_on_github").payload?.event };
-}
-
-const EVENT_LABELS = { COMMENT: "Comment", APPROVE: "Approve", REQUEST_CHANGES: "Request changes" };
-
-function draftPane(pr) {
-  const key = prKey(pr);
-  const loading = detailState(key);
-  if (loading) return loading;
-  const review = myPending(detailCache.get(key).data);
-  if (!review) return `<p class="sb-empty">You have no draft review on this PR. A line comment starts one, visible only to you until you submit it.</p>${lineCommentHtml(pr, null)}`;
-  const comments = review.comments?.nodes || [];
-  const card = draftCard(pr);
-  const field = `drs-${review.id}`;
-  const event = drafts.get(`${field}-event`) || card?.event || "COMMENT";
-  const reviewId = `data-review-id="${esc(review.id)}"`;
-  const done = card ? ` data-done-card="${card.id}"` : "";
-  return `<p class="sb-empty">Only you can see this until you submit it. Edits save to the pending review on GitHub.</p>
-    ${comments.map((c) => {
-      const f = `dr-${c.id}`;
-      const line = c.line || c.originalLine;
-      return `<div class="th"><div class="th-h"><span class="th-path">${esc(c.path || "")}${line ? `:${esc(line)}` : ""}</span>
-          ${c.outdated ? '<span class="th-tag">Outdated</span>' : ""}</div>
-        ${hunkHtml(c.diffHunk)}
-        <div class="th-reply">${textField(f, c.body)}<div class="nc-actions">
-          <button type="button" class="nc-run" data-pr-action="edit_draft_comment" data-comment-id="${esc(c.id)}" data-field="${esc(f)}">Save</button>
-          <button type="button" class="nc-run nc-quiet" data-pr-action="delete_draft_comment" data-comment-id="${esc(c.id)}" data-confirm="Delete this comment?">Delete</button></div></div></div>`;
-    }).join("")}
-    <div class="th dr-submit"><div class="cv-h"><strong>Summary</strong></div>
-      <div class="th-reply">${textField(field, review.body)}</div>
-      <div class="nc-actions"><select data-field="${esc(field)}-event">${Object.entries(EVENT_LABELS).map(([e, label]) =>
-        `<option value="${e}"${e === event ? " selected" : ""}>${label}</option>`).join("")}</select>
-        <button type="button" class="nc-run primary" data-pr-action="submit_draft_review" ${reviewId} data-field="${esc(field)}"${done}>Submit review</button>
-        <button type="button" class="nc-run nc-quiet" data-pr-action="discard_draft_review" ${reviewId}
-          data-confirm="Discard the review${comments.length ? ` and its ${comments.length} comment${comments.length === 1 ? "" : "s"}` : ""}?">Discard</button></div></div>`
-    .replace('<div class="th dr-submit">', `${lineCommentHtml(pr, review.id)}<div class="th dr-submit">`);
-}
-
-// Picking a line to comment on: the changed files are read when you start, and one file's diff shows at a time.
-const prFiles = new Map();  // key -> { head, loading, data, error }
-let picker = null;          // { key, file, side, line }
-const MAX_DIFF_ROWS = 1500;
-
-async function loadPrFiles(pr) {
-  const key = prKey(pr);
-  const cached = prFiles.get(key);
-  if (cached && (cached.loading || cached.head === pr.headRefOid)) return;
-  prFiles.set(key, { head: pr.headRefOid, loading: true, data: cached?.data || null });
-  let entry;
-  try {
-    entry = { head: pr.headRefOid, data: await apiGet(`api/pr-files?key=${encodeURIComponent(key)}`) };
-  } catch (err) {
-    entry = { head: pr.headRefOid, data: cached?.data || null, error: err.message };
-  }
-  prFiles.set(key, entry);
-  if (sidebarKey === key) renderSidebar();
-}
-
-// Each diff line with the side and number GitHub anchors a comment to: new lines on the right, removed on the left.
-function diffRows(patch) {
-  const rows = [];
-  let left = 0;
-  let right = 0;
-  for (const text of (patch || "").split("\n")) {
-    const hunk = /^@@ -(\d+)(?:,\d+)? \+(\d+)/.exec(text);
-    if (hunk) { left = Number(hunk[1]); right = Number(hunk[2]); rows.push({ hunk: text }); continue; }
-    if (text.startsWith("\\")) continue;
-    if (text[0] === "-") rows.push({ text, cls: "del", side: "LEFT", line: left++ });
-    else if (text[0] === "+") rows.push({ text, cls: "add", side: "RIGHT", line: right++ });
-    else { rows.push({ text, cls: "", side: "RIGHT", line: right++ }); left++; }
-  }
-  return rows;
-}
-
-function lineCommentHtml(pr, reviewId) {
-  const key = prKey(pr);
-  if (picker?.key !== key) {
-    return `<div class="nc-actions dr-add-start"><button type="button" data-start-pick>Add a line comment</button></div>`;
-  }
-  loadPrFiles(pr);
-  const entry = prFiles.get(key);
-  const head = `<div class="cv-h"><strong>Add a line comment</strong><span class="cv-aside"><button type="button" class="nc-quiet" data-stop-pick>Cancel</button></span></div>`;
-  if (!entry?.data) {
-    return `<div class="th dr-add">${head}<div class="sb-empty">${entry?.error ? `Couldn't list the changed files: ${esc(entry.error)}` : "Reading the changed files…"}</div></div>`;
-  }
-  const files = entry.data.files.filter((f) => f.patch);
-  const file = files.find((f) => f.path === picker.file);
-  const select = `<select data-pick-file aria-label="File"><option value="">Pick a changed file…</option>${files.map((f) =>
-    `<option value="${esc(f.path)}"${f.path === picker.file ? " selected" : ""}>${esc(f.path)}</option>`).join("")}</select>`;
-  if (!file) return `<div class="th dr-add">${head}${select}</div>`;
-  const rows = diffRows(file.patch);
-  const field = `dl-${key}`;
-  const form = (r) => `<div class="dr-form">${textField(field, "")}<div class="nc-actions">
-    <button type="button" class="nc-run primary" data-pr-action="add_draft_comment" data-field="${esc(field)}" data-path="${esc(file.path)}"
-      data-line="${r.line}" data-side="${r.side}"${reviewId ? ` data-review-id="${esc(reviewId)}"` : ""}>Add to draft review</button></div></div>`;
-  const body = rows.slice(0, MAX_DIFF_ROWS).map((r) => {
-    if (r.hunk) return `<div class="dr-hunk">${esc(r.hunk)}</div>`;
-    const picked = picker.side === r.side && picker.line === r.line;
-    return `<button type="button" class="dr-line ${r.cls}${picked ? " picked" : ""}" data-pick-line="${r.side}:${r.line}"
-      aria-pressed="${picked}"><span class="dr-num">${r.line}</span><span class="dr-text">${esc(r.text) || " "}</span></button>${picked ? form(r) : ""}`;
-  }).join("");
-  const more = rows.length > MAX_DIFF_ROWS ? `<div class="sb-empty">The rest of this diff is too long to show here.</div>` : "";
-  return `<div class="th dr-add">${head}${select}<div class="dr-diff">${body}</div>${more}</div>`;
-}
-
-// Read again when the failing set changes, which covers a new push too.
-async function loadCheckLogs(pr) {
-  const key = prKey(pr);
-  const failing = `${pr.headRefOid}:${failingChecks(pr).map((c) => c.name).join(",")}`;
-  const cached = checkLogs.get(key);
-  if (cached && (cached.loading || cached.failing === failing)) return;
-  checkLogs.set(key, { failing, loading: true, data: cached?.data || null });
-  let entry;
-  try {
-    entry = { failing, data: await apiGet(`api/check-logs?key=${encodeURIComponent(key)}`) };
-  } catch (err) {
-    entry = { failing, data: cached?.data || null, error: err.message };
-  }
-  checkLogs.set(key, entry);
-  if (sidebarKey === key) renderSidebar();
-}
-
-function checksPane(pr) {
-  const key = prKey(pr);
-  if (!failingChecks(pr).length) {
-    return `<div class="sb-empty">${rollupState(pr) === "PENDING" ? "Checks are still running." : "No failing checks."}</div>`;
-  }
-  loadCheckLogs(pr);
-  const entry = checkLogs.get(key);
-  const onBase = new Set(serverPr(pr)?.failingOnBase || []);
-  const actions = `<div class="nc-actions ci-actions">${runPassButton("ci_failed", "primary")}${promptButton(pr, "fix_ci", "Fix")}
-    <button type="button" class="nc-run" data-pr-action="rerun_checks">${esc(ACTION_LABELS.rerun_checks)}</button></div>`;
-  if (!entry?.data) {
-    return actions + `<div class="sb-empty">${entry?.error ? `Couldn't read the logs: ${esc(entry.error)}` : "Reading the failing logs…"}</div>`;
-  }
-  return actions + entry.data.checks.map((c) => `<div class="th"><div class="th-h"><span class="ci-fail-name">${esc(c.workflow ? `${c.workflow} / ${c.name}` : c.name)}</span>
-      ${onBase.has(c.name) ? `<span class="th-tag">Also failing on ${esc(pr.baseRefName || "base")}</span>` : ""}
-      <span class="cv-aside">${c.url ? `<a href="${esc(c.url)}" target="_blank" rel="noopener">Full log</a>` : ""}</span></div>
-    ${c.log ? `<pre class="ci-log">${c.log.split("\n").map((l) => l.startsWith("##[error]")
-      ? `<span class="err">${esc(l.slice(9))}</span>` : esc(l)).join("\n")}</pre>`
-      : `<div class="sb-empty">No log for this check${c.url ? "; it reports elsewhere" : ""}.</div>`}</div>`).join("");
-}
-
-function wideBody(pr) {
-  const d = detailCache.get(prKey(pr))?.data;
-  const pending = myPending(d);
-  const counts = {
-    checks: failingChecks(pr).length,
-    ...d && {
-      draft: pending?.comments?.nodes?.length,
-      conversation: (d.timelineItems?.nodes || []).filter((n) => n.bodyHTML).length,
-      threads: (d.reviewThreads?.nodes || []).filter((t) => !t.isResolved).length,
-    },
-  };
-  const hasDraft = pending || (!d && polledPending(pr)) || section === "draft" || (isReviewPr(pr) && !pr.mergedAt);
-  const hasChecks = !!rollupState(pr) || section === "checks";
-  const rail = Object.entries(SECTIONS).filter(([id]) => (id !== "draft" || hasDraft) && (id !== "checks" || hasChecks)).map(([id, label]) =>
-    `<button type="button" role="tab" aria-selected="${section === id}" data-section="${id}">${label}${counts[id] ? `<span class="sb-rail-n">${counts[id]}</span>` : ""}</button>`).join("");
-  const pane = section === "draft" ? draftPane(pr)
-    : section === "checks" ? checksPane(pr)
-    : section === "conversation" ? conversationPane(pr)
-    : section === "threads" ? threadsPane(pr)
-    : nextSection(pr) + autoApproveSection(pr) + sessionSection(pr);
-  return `<div class="sb-body"><nav class="sb-rail" role="tablist" aria-label="PR sections">${rail}</nav>
-    <div class="sb-main" role="tabpanel">${pane}</div></div>`;
-}
-
 export function renderSidebar() {
   const el = $("#sidebar");
   const pr = sidebarKey && findPr(sidebarKey);
@@ -857,7 +532,7 @@ export function renderSidebar() {
   }
   loadDetail(sidebarKey);
   markSeen(pr);
-  const html = sidebarHeader(pr) + (wide ? wideBody(pr) : nextSection(pr) + autoApproveSection(pr) + sessionSection(pr) + activitySection(pr));
+  const html = sidebarHeader(pr) + nextSection(pr) + autoApproveSection(pr) + sessionSection(pr) + activitySection(pr);
   if (html === lastSidebarHtml) return;
   // Re-rendering on every pushed update must not eat what you're typing.
   const active = document.activeElement;
@@ -890,10 +565,6 @@ $("#sidebar").addEventListener("input", (e) => {
 $("#sidebar").addEventListener("change", async (e) => {
   const t = e.target;
   if (t.dataset.field) drafts.set(t.dataset.field, t.value);
-  if (t.dataset.pickFile !== undefined && picker) {
-    Object.assign(picker, { file: t.value || null, side: null, line: null });
-    renderSidebar();
-  }
   if (t.dataset.snooze !== undefined && t.value !== "") {
     const hours = Number(t.value) || null;
     await busy(null, () => apiCall(`api/snooze?key=${encodeURIComponent(t.dataset.snooze)}`, { hours }));
@@ -910,39 +581,6 @@ $("#sidebar").addEventListener("click", async (e) => {
   const pr = key && findPr(key);
   let btn;
   if (t("[data-close]")) return closeSidebar();
-  if (t("[data-expand]")) { setWide(!wide); section = "next"; return renderSidebar(); }
-  if ((btn = t("[data-section]"))) {
-    section = btn.dataset.section;
-    if (!wide) setWide(true);
-    renderSidebar();
-    $("#sidebar").scrollTop = 0;
-    return;
-  }
-  if ((btn = t("[data-quote]"))) {
-    const box = $("#sidebar").querySelector(`textarea[data-field="${CSS.escape(btn.dataset.quote)}"]`);
-    if (box) {
-      if (!box.value.includes(btn.dataset.who)) box.value = `${btn.dataset.who} ${box.value}`.trimEnd() + " ";
-      drafts.set(btn.dataset.quote, box.value);
-      box.focus();
-      box.setSelectionRange(box.value.length, box.value.length);
-      box.scrollIntoView({ block: "nearest" });
-    }
-    return;
-  }
-  if (t("[data-start-pick]")) { picker = { key, file: null, side: null, line: null }; return renderSidebar(); }
-  if (t("[data-stop-pick]")) { picker = null; return renderSidebar(); }
-  if ((btn = t("[data-pick-line]")) && picker) {
-    const [side, line] = btn.dataset.pickLine.split(":");
-    const same = picker.side === side && picker.line === Number(line);
-    Object.assign(picker, same ? { side: null, line: null } : { side, line: Number(line) });
-    renderSidebar();
-    $("#sidebar").querySelector(".dr-form textarea")?.focus({ preventScroll: true });
-    return;
-  }
-  if ((btn = t("[data-show-resolved]"))) {
-    if (showResolved.has(key)) showResolved.delete(key); else showResolved.add(key);
-    return renderSidebar();
-  }
   if ((btn = t("[data-continue]"))) {
     // Log it; the link itself opens the session (or the server runs the command).
     apiCall(`api/pr-action?key=${encodeURIComponent(key)}&action=continue`, {}).catch(() => {});
@@ -1005,33 +643,14 @@ $("#sidebar").addEventListener("click", async (e) => {
     });
   }
   if ((btn = t("button.nc-run"))) {
-    // A button that throws away your writing asks once more, on itself.
-    if (btn.dataset.confirm && !btn.dataset.armed) {
-      btn.dataset.armed = "1";
-      btn.textContent = btn.dataset.confirm;
-      btn.classList.add("nc-confirm");
-      return;
-    }
     const action = btn.dataset.action || btn.dataset.prAction;
     const field = btn.dataset.field;
     const payload = {};
-    if (field && (TEXT_ACTIONS.has(action) || DRAFT_TEXT.has(action))) payload.body = fieldValue(field) || "";
-    if (action === "submit_draft_review") payload.event = fieldValue(`${field}-event`) || "COMMENT";
+    if (field && TEXT_ACTIONS.has(action)) payload.body = fieldValue(field) || "";
     if (action === "submit_review") payload.event = fieldValue(`${field}-event`) || "COMMENT";
     if (action === "approve" && field) payload.merge = !!$(`#sidebar [data-merge-on-approve="${field}"]`)?.checked;
     if (btn.dataset.reviewers) payload.reviewers = btn.dataset.reviewers.split(",");
     if (btn.dataset.method) payload.method = btn.dataset.method;
-    if (btn.dataset.commentId) payload.comment_id = /^\d+$/.test(btn.dataset.commentId) ? Number(btn.dataset.commentId) : btn.dataset.commentId;
-    if (btn.dataset.reviewId) payload.review_id = btn.dataset.reviewId;
-    if (action === "add_draft_comment") Object.assign(payload, { path: btn.dataset.path, line: Number(btn.dataset.line), side: btn.dataset.side });
-    if (btn.dataset.suggestion !== undefined) {
-      Object.assign(payload, { path: btn.dataset.path, line: Number(btn.dataset.line), start_line: Number(btn.dataset.startLine),
-        suggestion: btn.dataset.suggestion, author: btn.dataset.author });
-    }
-    if (btn.dataset.threadId) payload.thread_id = btn.dataset.threadId;
-    if (btn.dataset.resolve !== undefined) payload.resolve = true;
-    if (btn.dataset.unresolve !== undefined) payload.unresolve = true;
-    if (btn.dataset.subject) Object.assign(payload, { subject_id: btn.dataset.subject, content: btn.dataset.content, remove: btn.dataset.remove !== undefined });
     return busy(btn, async () => {
       const data = btn.dataset.prAction
         ? await apiCall(`api/pr-action?key=${encodeURIComponent(key)}&action=${encodeURIComponent(action)}${btn.dataset.doneCard ? `&card=${encodeURIComponent(btn.dataset.doneCard)}` : ""}`, { payload })
@@ -1044,27 +663,13 @@ $("#sidebar").addEventListener("click", async (e) => {
       const cardId = btn.dataset.card || btn.dataset.doneCard;
       const card = (cp?.cards || []).find((c) => String(c.id) === cardId);
       if (action === "rerequest_review") markRequested(pr, payload.reviewers || card?.payload?.reviewers);
-      const reviewState = REVIEW_STATES[action === "submit_review" || action === "submit_draft_review" ? payload.event : action];
-      if ((action === "submit_draft_review" || action === "discard_draft_review") && pr) {
-        if (pr.pendingReviews) pr.pendingReviews.nodes = pr.pendingReviews.nodes.filter((r) => r.author?.login !== state.viewer);
-        if (field) drafts.delete(`${field}-event`);
-        section = "next";
-      }
+      const reviewState = REVIEW_STATES[action === "submit_review" ? payload.event : action];
       if (reviewState && pr) markReviewed(pr, reviewState);
       const merged = action === "merge" || data?.merged === "merged";
       if (merged && pr) markMerged(pr);
       if (action === "mark_ready" && pr) pr.isDraft = false;
       if ((action === "enable_auto_merge" || data?.merged === "auto_merge") && pr) pr.autoMergeRequest = { enabledAt: new Date().toISOString() };
       if (card) cp.cards = cp.cards.filter((c) => c !== card);
-      // Show the edit now, so the box doesn't flash its old text until the re-read lands.
-      const review = myPending(detailCache.get(key)?.data);
-      if (review && (action === "edit_draft_comment" || action === "delete_draft_comment")) {
-        const nodes = review.comments?.nodes || [];
-        if (action === "delete_draft_comment") review.comments.nodes = nodes.filter((c) => c.id !== payload.comment_id);
-        else for (const c of nodes) if (c.id === payload.comment_id) c.body = payload.body;
-      }
-      if (action === "add_draft_comment" && picker) Object.assign(picker, { side: null, line: null });
-      if (DETAIL_ACTIONS.has(action)) refreshDetail(key);
       if (merged) closeSidebar();
       else render();
     });

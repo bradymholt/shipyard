@@ -209,38 +209,9 @@ def post_reply(gh, snap, payload, ctx):
     comment = payload.get("comment_id")
     if comment:
         gh.rest("POST", f"{_pulls(snap)}/comments/{int(comment)}/replies", {"body": body})
-        if payload.get("resolve") and payload.get("thread_id"):
-            _resolve(gh, payload["thread_id"], True)
-            return "replied on a review thread and resolved it"
         return "posted a reply on a review thread"
     _comment(gh, snap, body)
     return "posted a comment"
-
-
-def _resolve(gh, thread_id, resolved):
-    verb = "resolveReviewThread" if resolved else "unresolveReviewThread"
-    gh.graphql(f"mutation($id: ID!) {{ {verb}(input: {{threadId: $id}}) {{ clientMutationId }} }}", {"id": thread_id})
-
-
-def resolve_thread(gh, snap, payload, ctx):
-    if not payload.get("thread_id"):
-        raise ActionError("Which thread?")
-    resolved = not payload.get("unresolve")
-    _resolve(gh, payload["thread_id"], resolved)
-    return "resolved a review thread" if resolved else "reopened a review thread"
-
-
-REACTIONS = {"THUMBS_UP", "THUMBS_DOWN", "LAUGH", "HOORAY", "CONFUSED", "HEART", "ROCKET", "EYES"}
-
-
-def react(gh, snap, payload, ctx):
-    content = payload.get("content") or "THUMBS_UP"
-    if content not in REACTIONS or not payload.get("subject_id"):
-        raise ActionError("Which comment, and which reaction?")
-    verb = "removeReaction" if payload.get("remove") else "addReaction"
-    gh.graphql(f"mutation($id: ID!, $content: ReactionContent!) {{ {verb}(input: {{subjectId: $id, content: $content}}) "
-               "{ clientMutationId } }", {"id": payload["subject_id"], "content": content})
-    return "removed a reaction" if payload.get("remove") else "reacted to a comment"
 
 
 NUDGED = "nudged the reviewers"
@@ -335,7 +306,20 @@ def apply_fix(gh, snap, payload, ctx):
     diff = payload.get("diff") or ""
     if not diff.strip():
         raise ActionError("There is no diff to apply.")
-    path = _pr_checkout(snap, ctx, "the fix")
+    checkout = ctx.get("worktree")
+    if not checkout and snap.get("mine") and ctx.get("roots"):
+        checkout = worktrees.branch_worktree(snap["repo"], snap["branch"], ctx["roots"])
+        if not checkout["ok"]:
+            raise ActionError(f"Couldn't check out {snap['branch']} to apply the fix: {checkout['error']}")
+    if not checkout:
+        raise ActionError("The branch isn't checked out locally, so there is nowhere to apply the fix.")
+    path = checkout["path"]
+    if worktrees.has_tracked_changes(path):
+        raise ActionError("The checkout has uncommitted changes. Commit or stash them first.")
+    if worktrees.try_git(path, "symbolic-ref", "--short", "HEAD").strip() != snap["branch"]:
+        raise ActionError(f"The checkout isn't on {snap['branch']}.")
+    if worktrees.try_git(path, "rev-parse", "HEAD").strip() != snap.get("head"):
+        raise ActionError("The checkout isn't at the PR's head; pull first so the fix applies to what reviewers see.")
     with tempfile.NamedTemporaryFile("w", suffix=".diff", delete=False) as fh:
         fh.write(diff if diff.endswith("\n") else diff + "\n")
         patch = fh.name
@@ -347,140 +331,18 @@ def apply_fix(gh, snap, payload, ctx):
                 raise ActionError(f"The diff doesn't apply cleanly: {error}")
     finally:
         os.unlink(patch)
-    _commit_and_push(path, snap, payload.get("message") or "Fix the failing CI checks")
-    return "applied the fix and pushed"
-
-
-def _pr_checkout(snap, ctx, what):
-    """The path of the PR's local checkout, refusing unless it is on the PR's branch, clean,
-    and at the PR's head, so a change lands on what reviewers see."""
-    checkout = ctx.get("worktree")
-    if not checkout and snap.get("mine") and ctx.get("roots"):
-        checkout = worktrees.branch_worktree(snap["repo"], snap["branch"], ctx["roots"])
-        if not checkout["ok"]:
-            raise ActionError(f"Couldn't check out {snap['branch']} to apply {what}: {checkout['error']}")
-    if not checkout:
-        raise ActionError(f"The branch isn't checked out locally, so there is nowhere to apply {what}.")
-    path = checkout["path"]
-    if worktrees.has_tracked_changes(path):
-        raise ActionError("The checkout has uncommitted changes. Commit or stash them first.")
-    if worktrees.try_git(path, "symbolic-ref", "--short", "HEAD").strip() != snap["branch"]:
-        raise ActionError(f"The checkout isn't on {snap['branch']}.")
-    if worktrees.try_git(path, "rev-parse", "HEAD").strip() != snap.get("head"):
-        raise ActionError(f"The checkout isn't at the PR's head; pull first so {what} applies to what reviewers see.")
-    return path
-
-
-def _commit_and_push(path, snap, message):
+    message = payload.get("message") or "Fix the failing CI checks"
     for args in (("commit", "-m", message), ("push", "origin", f"HEAD:{snap['branch']}")):
         error = worktrees.mutate_git(path, *args, timeout=120)
         if error:
             raise ActionError(error)
-
-
-def splice_lines(text, start, end, replacement):
-    """text with its lines start..end (1-based, inclusive) replaced; an empty replacement deletes them."""
-    lines = text.splitlines(keepends=True)
-    if not 1 <= start <= end <= len(lines):
-        raise ActionError(f"Lines {start}-{end} aren't in the file anymore; pull and look again.")
-    eol = "\r\n" if lines[start - 1].endswith("\r\n") else "\n"
-    new = [line + eol for line in replacement.split("\n")] if replacement else []
-    if new and end == len(lines) and not lines[-1].endswith(("\n", "\r")):
-        new[-1] = new[-1][:-len(eol)]
-    return "".join(lines[:start - 1] + new + lines[end:])
-
-
-def apply_suggestion(gh, snap, payload, ctx):
-    """Commit a reviewer's suggested change in the PR's checkout and push it."""
-    rel = payload.get("path") or ""
-    line = int(payload.get("line") or 0)
-    start = int(payload.get("start_line") or line)
-    if not rel or not line or "suggestion" not in payload:
-        raise ActionError("Which suggestion?")
-    path = _pr_checkout(snap, ctx, "the suggestion")
-    root = os.path.realpath(path)
-    target = os.path.realpath(os.path.join(root, rel))
-    if not target.startswith(root + os.sep) or not os.path.isfile(target):
-        raise ActionError(f"{rel} isn't a file in the checkout.")
-    with open(target, encoding="utf-8", newline="") as fh:
-        text = fh.read()
-    with open(target, "w", encoding="utf-8", newline="") as fh:
-        fh.write(splice_lines(text, start, line, payload["suggestion"]))
-    error = worktrees.mutate_git(path, "add", "--", rel, timeout=30)
-    if error:
-        raise ActionError(error)
-    author = payload.get("author")
-    _commit_and_push(path, snap, f"Apply suggestion from @{author}" if author else "Apply review suggestion")
-    if payload.get("resolve") and payload.get("thread_id"):
-        _resolve(gh, payload["thread_id"], True)
-        return "applied a suggestion, pushed, and resolved its thread"
-    return "applied a suggestion and pushed"
+    return "applied the fix and pushed"
 
 
 def draft_review(gh, snap, payload, ctx):
     """Leave the review pending on GitHub, visible only to you until you submit it there."""
     _review(gh, snap, None, (payload.get("body") or "").strip(), payload.get("comments") or [])
     return "drafted a pending review on GitHub"
-
-
-def _need(payload, field, what):
-    value = payload.get(field)
-    if not value:
-        raise ActionError(f"Which {what}?")
-    return value
-
-
-def edit_draft_comment(gh, snap, payload, ctx):
-    gh.graphql("mutation($id: ID!, $body: String!) { updatePullRequestReviewComment("
-               "input: {pullRequestReviewCommentId: $id, body: $body}) { clientMutationId } }",
-               {"id": _need(payload, "comment_id", "comment"), "body": _text(payload)})
-    return "edited a comment in your draft review"
-
-
-def add_draft_comment(gh, snap, payload, ctx):
-    """A line comment in your pending review, starting one at the PR's head when there is none."""
-    body = _text(payload)
-    side = payload.get("side") or "RIGHT"
-    line = int(payload.get("line") or 0)
-    if side not in ("LEFT", "RIGHT") or not line or not payload.get("path"):
-        raise ActionError("Which line?")
-    review = payload.get("review_id")
-    if not review:
-        data = gh.graphql("mutation($pr: ID!, $oid: GitObjectID) { addPullRequestReview(input: {pullRequestId: $pr, commitOID: $oid}) "
-                          "{ pullRequestReview { id } } }", {"pr": snap["id"], "oid": snap.get("head")})
-        review = (((data or {}).get("addPullRequestReview") or {}).get("pullRequestReview") or {}).get("id")
-        if not review:
-            raise ActionError("GitHub didn't start a draft review.")
-    gh.graphql("mutation($review: ID!, $path: String!, $line: Int!, $side: DiffSide!, $body: String!) { addPullRequestReviewThread("
-               "input: {pullRequestReviewId: $review, path: $path, line: $line, side: $side, body: $body}) { clientMutationId } }",
-               {"review": review, "path": payload["path"], "line": line, "side": side, "body": body})
-    return "added a comment to your draft review"
-
-
-def delete_draft_comment(gh, snap, payload, ctx):
-    gh.graphql("mutation($id: ID!) { deletePullRequestReviewComment(input: {id: $id}) { clientMutationId } }",
-               {"id": _need(payload, "comment_id", "comment")})
-    return "deleted a comment from your draft review"
-
-
-REVIEW_EVENTS = {"COMMENT", "APPROVE", "REQUEST_CHANGES"}
-
-
-def submit_draft_review(gh, snap, payload, ctx):
-    event = payload.get("event") or "COMMENT"
-    if event not in REVIEW_EVENTS:
-        raise ActionError(f"Unknown review verdict: {event}")
-    body = (payload.get("body") or "").strip()
-    gh.graphql("mutation($id: ID!, $event: PullRequestReviewEvent!, $body: String) { submitPullRequestReview("
-               "input: {pullRequestReviewId: $id, event: $event, body: $body}) { clientMutationId } }",
-               {"id": _need(payload, "review_id", "review"), "event": event, "body": body})
-    return {"COMMENT": "submitted your review", "APPROVE": "approved", "REQUEST_CHANGES": "requested changes"}[event]
-
-
-def discard_draft_review(gh, snap, payload, ctx):
-    gh.graphql("mutation($id: ID!) { deletePullRequestReview(input: {pullRequestReviewId: $id}) { clientMutationId } }",
-               {"id": _need(payload, "review_id", "review")})
-    return "discarded your draft review"
 
 
 def push_merge(gh, snap, payload, ctx):
@@ -509,9 +371,7 @@ RUN = {
     "rerun_checks": rerun_checks, "restart_runs": restart_runs, "rerequest_review": rerequest_review,
     "enable_auto_merge": enable_auto_merge, "disable_auto_merge": undo_enable_auto_merge,
     "merge": merge, "mark_ready": mark_ready, "update_branch": update_branch,
-    "post_reply": post_reply, "nudge": nudge, "approve": approve, "resolve_thread": resolve_thread, "react": react,
-    "edit_draft_comment": edit_draft_comment, "add_draft_comment": add_draft_comment, "delete_draft_comment": delete_draft_comment,
-    "submit_draft_review": submit_draft_review, "apply_suggestion": apply_suggestion, "discard_draft_review": discard_draft_review,
+    "post_reply": post_reply, "nudge": nudge, "approve": approve,
     "comment_unresolved": comment_unresolved, "submit_review": submit_review, "apply_fix": apply_fix,
     "draft_review": draft_review, "push_merge": push_merge,
 }
