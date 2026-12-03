@@ -35,12 +35,14 @@ class DemoGitHub(FakeGitHub):
     def __init__(self):
         super().__init__()
         self.merged = {"author:@me": [], "reviewed-by:@me": []}
-        self.draft = [
-            {"id": "PRC1", "body": "This strips accents before matching exact names.", "path": "search/tokenize.py",
-             "line": 12, "startLine": None, "originalLine": 12, "outdated": False,
-             "diffHunk": "@@ -10,2 +10,3 @@ def tokenize(text):\n     words = text.split()\n-    return words\n+    words = [strip_accents(w) for w in words]\n+    return [w.lower() for w in words]"},
-            {"id": "PRC2", "body": "nit: unused import", "path": "search/index.py", "line": 2, "startLine": None,
-             "originalLine": 2, "outdated": False, "diffHunk": "@@ -1,1 +1,2 @@\n import re\n+import unicodedata"}]
+        self.drafts = {
+            "PR_o/r_201": {"id": "PRR1", "body": "One issue with accents below.", "comments": [
+                {"id": "PRC1", "body": "This strips accents before matching exact names.", "path": "search/tokenize.py",
+                 "line": 12, "startLine": None, "originalLine": 12, "outdated": False,
+                 "diffHunk": "@@ -10,2 +10,3 @@ def tokenize(text):\n     words = text.split()\n-    return words\n+    words = [strip_accents(w) for w in words]\n+    return [w.lower() for w in words]"},
+                {"id": "PRC2", "body": "nit: unused import", "path": "search/index.py", "line": 2, "startLine": None,
+                 "originalLine": 2, "outdated": False, "diffHunk": "@@ -1,1 +1,2 @@\n import re\n+import unicodedata"}]},
+            "PR_o/r_202": {"id": "PRR2", "body": "Thanks! Empty exports still crash (export.py:40).", "comments": []}}
 
     def graphql(self, query, variables=None):
         q = (variables or {}).get("q", "")
@@ -66,20 +68,23 @@ class DemoGitHub(FakeGitHub):
             nodes = self.merged["reviewed-by:@me" if "reviewed-by:@me" in q else "author:@me"]
             return {"search": {"pageInfo": {"hasNextPage": False, "endCursor": None}, "nodes": copy.deepcopy(nodes)}}
         if "updatePullRequestReviewComment" in query:
-            for c in self.draft:
-                if c["id"] == variables["id"]:
-                    c["body"] = variables["body"]
+            for d in self.drafts.values():
+                for c in d["comments"]:
+                    if c["id"] == variables["id"]:
+                        c["body"] = variables["body"]
             return {}
         if "submitPullRequestReview" in query:
-            self.draft = None
+            self.drafts = {k: d for k, d in self.drafts.items() if d["id"] != variables["id"]}
             return {}
         if "deletePullRequestReviewComment" in query:
-            self.draft = [c for c in self.draft if c["id"] != variables["id"]]
+            for d in self.drafts.values():
+                d["comments"] = [c for c in d["comments"] if c["id"] != variables["id"]]
             return {}
         if "node(id:" in query:
+            d = self.drafts.get(variables["id"])
             return {"node": {
-                "pendingReviews": {"nodes": [{"id": "PRR1", "body": "One issue with accents below.", "author": {"login": "me"},
-                                              "comments": {"nodes": copy.deepcopy(self.draft)}}] if self.draft is not None else []},
+                "pendingReviews": {"nodes": [{"id": d["id"], "body": d["body"], "author": {"login": "me"},
+                                              "comments": {"nodes": copy.deepcopy(d["comments"])}}] if d else []},
                 "timelineItems": {"nodes": [
                 {"__typename": "PullRequestCommit", "commit": {"messageHeadline": "Retry failed deliveries",
                                                                 "committedDate": ago(hours=5)}},
