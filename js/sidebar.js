@@ -288,7 +288,7 @@ function mergeCheckHtml(pr, field) {
   const gated = serverSteps(pr).some((s) => s.kind === "approve_workflows");
   return `<label class="nc-check" title="${gated ? "Also approves the waiting workflows, and merges once their checks pass."
     : "Turns auto-merge on with the approval, or merges right away when GitHub has nothing left to wait for. When a check GitHub doesn't require is failing or running, Shipyard merges once it passes."}">
-      <input type="checkbox" data-merge-on-approve="${esc(field)}"${mergeOnApprove() ? " checked" : ""}> Merge once green${gated ? ", after approving the waiting workflows" : ""}</label>`;
+      <input type="checkbox" data-merge-on-approve="${esc(field)}"${mergeOnApprove() ? " checked" : ""}> Merge when green${gated ? ", after approving the waiting workflows" : ""}</label>`;
 }
 
 // What happens with an approval, together above the button that approves: merging now, and approving later.
