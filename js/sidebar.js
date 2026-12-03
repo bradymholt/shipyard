@@ -1,6 +1,6 @@
 // The PR sidebar: next steps, proposals, and the conversation.
 import { $, saveStoredSet, state, storedSet } from "./base.js";
-import { AGENT_ICONS, agoSpan, BACK_ICON, busy, CLOSE_ICON, DEFAULT_AGENT_ICON, esc, fmtCode, GITHUB_ICON, showError } from "./html.js";
+import { AGENT_ICONS, agoSpan, BACK_ICON, busy, CLOSE_ICON, DEFAULT_AGENT_ICON, esc, fmtCode, GITHUB_ICON, LANE_CHEVRON, showError } from "./html.js";
 import { apiCall, apiGet, apiJson, apiPost, automationHeld, saveSetting, worktreeFor } from "./server.js";
 import { applyServerPrs, prKey } from "./data.js";
 import { agentName, serverPr, serverSteps, failingChecks, findPr, fromOthers, isReviewPr, markMerged, markSeen, markRequested, markReviewed, REVIEW_STATES, rollupState, stageOf } from "./prs.js";
@@ -22,6 +22,7 @@ const detailCache = new Map();  // key -> { updatedAt, loading, data, error }
 const replying = new Set();     // comment ids with an open reply box
 const longOpen = new Set();     // comment ids shown in full
 const earlierShown = new Set(); // PR keys showing the whole conversation
+const answered = new Map();     // comment id -> the reply you just posted, shown until the sidebar closes
 
 
 let lastSidebarHtml = "";
@@ -79,7 +80,13 @@ const runPassButton = (pass, cls) => `<button type="button" class="${cls}" data-
 
 export const PASS_LABELS = { feedback: "Plan for the feedback", ci_failed: "Why CI failed", pre_review: "Pre-review", re_review: "Re-review", new_session: "New session", conflicts: "Conflict resolution" };
 
+function forgetConversation() {
+  answered.clear();
+  earlierShown.clear();
+}
+
 export function openSidebar(key) {
+  if (key !== sidebarKey) forgetConversation();
   sidebarKey = key;
   document.body.classList.add("sidebar-open");
   render();
@@ -88,6 +95,7 @@ export function openSidebar(key) {
 }
 
 export function closeSidebar() {
+  forgetConversation();
   sidebarKey = null;
   document.body.classList.remove("sidebar-open");
   render();
@@ -532,7 +540,7 @@ function conversation(data) {
   return [...comments, ...reviews].filter((c) => c.at && c.author?.__typename !== "Bot").sort((a, b) => a.at.localeCompare(b.at));
 }
 
-function commentHtml(c) {
+function commentHtml(c, full) {
   const field = `cv-${c.id}`;
   const body = c.body || "";
   const long = body.length > LONG_COMMENT && !longOpen.has(c.id);
@@ -541,8 +549,10 @@ function commentHtml(c) {
     ? `${textField(field, `@${c.author.login} `)}<div class="nc-actions">
         <button type="button" class="nc-run primary" data-pr-action="post_reply" data-field="${esc(field)}" data-reply-to="${esc(c.id)}">Post</button>
         <button type="button" class="nc-quiet" data-cv-cancel="${esc(c.id)}">Cancel</button></div>`
+    : answered.has(c.id) ? (full ? "" : `<div class="cv-reply"><div class="cv-meta"><strong>You</strong><span>replied · answered</span></div>
+        <div class="cv-body">${fmtCode(answered.get(c.id))}</div></div>`)
     : mine ? "" : `<div class="nc-actions"><button type="button" data-cv-reply="${esc(c.id)}">Reply</button></div>`;
-  return `<div class="cv-item${mine ? " mine" : ""}">
+  return `<div class="cv-item${mine ? " mine" : ""}${answered.has(c.id) ? " answered" : ""}">
     <div class="cv-meta">${c.author.avatarUrl ? `<img src="${esc(c.author.avatarUrl)}" alt="">` : ""}<strong>${esc(c.author.login)}</strong>
       ${c.verb ? `<span>${esc(c.verb)}</span>` : ""}<a href="${esc(c.url || "")}" target="_blank" rel="noopener">${agoSpan(c.at)}</a></div>
     ${body.trim() ? `<div class="cv-body">${fmtCode(long ? `${body.slice(0, LONG_COMMENT)}…` : body)}</div>` : ""}
@@ -558,18 +568,23 @@ function conversationSection(pr) {
   const items = conversation(data);
   const since = [pr.viewerLatestReview?.submittedAt, ...items.filter((c) => !fromOthers(c.author)).map((c) => c.at)]
     .filter(Boolean).sort().at(-1) || "";
-  const open = items.filter((c) => (fromOthers(c.author) && c.at > since) || replying.has(c.id));
-  if (!open.length) return "";
+  const open = items.filter((c) => (fromOthers(c.author) && c.at > since) || replying.has(c.id) || answered.has(c.id));
+  if (!items.length) return "";
   const all = earlierShown.has(key);
+  if (!open.length) {
+    return `<div class="sb-section"><button type="button" class="sb-h cv-toggle${all ? "" : " collapsed"}" data-cv-earlier="${esc(key)}"
+      aria-expanded="${all}">${LANE_CHEVRON}Conversation · ${items.length}</button>${all ? items.map((c) => commentHtml(c, true)).join("") : ""}</div>`;
+  }
   const shown = all ? items : open;
   const more = !all && items.length > open.length
     ? `<button type="button" class="cv-more" data-cv-earlier="${esc(key)}">Show earlier</button>` : "";
-  return `<div class="sb-section"><div class="sb-h">Conversation</div>${shown.map(commentHtml).join("")}${more}</div>`;
+  return `<div class="sb-section"><div class="sb-h">Conversation</div>${shown.map((c) => commentHtml(c, all)).join("")}${more}</div>`;
 }
 
 // Your reply counts as an answer right away; the timeline read catches up after.
 function noteReply(key, commentId, body) {
   replying.delete(commentId);
+  answered.set(commentId, body);
   const cached = detailCache.get(key);
   if (cached?.data?.conversation) {
     cached.data.conversation.nodes.push({ id: `local-${Date.now()}`, body, createdAt: new Date().toISOString(),
@@ -701,7 +716,11 @@ $("#sidebar").addEventListener("click", async (e) => {
     return renderSidebar();
   }
   if ((btn = t("[data-cv-more]"))) { longOpen.add(btn.dataset.cvMore); return renderSidebar(); }
-  if ((btn = t("[data-cv-earlier]"))) { earlierShown.add(btn.dataset.cvEarlier); return renderSidebar(); }
+  if ((btn = t("[data-cv-earlier]"))) {
+    const k = btn.dataset.cvEarlier;
+    if (!earlierShown.delete(k)) earlierShown.add(k);
+    return renderSidebar();
+  }
   if ((btn = t("[data-show-diff]"))) { shownDiffs.add(btn.dataset.showDiff); return renderSidebar(); }
   if ((btn = t("[data-copy]"))) {
     const card = (serverPr(pr)?.cards || []).find((c) => String(c.id) === btn.dataset.copy);

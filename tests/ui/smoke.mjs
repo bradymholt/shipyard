@@ -273,8 +273,16 @@ try {
   check(await sb.locator(".cv-item textarea").inputValue() === "@jm ", "Reply starts with an @mention");
   await sb.locator(".cv-item textarea").fill("@jm Yes, go ahead");
   await sb.locator('.cv-item button[data-pr-action="post_reply"]').click();
-  await page.waitForFunction(() => !document.querySelector("#sidebar .cv-item"));
-  check(true, "your reply answers the comment, so Conversation goes away");
+  await sb.locator(".cv-item.answered .cv-reply").waitFor();
+  check((await sb.locator(".cv-reply .cv-body").textContent()) === "@jm Yes, go ahead" && await sb.locator("[data-cv-reply]").count() === 0,
+    "your reply shows under the comment, marked answered");
+  await page.keyboard.press("Escape");
+  await page.locator('.card[data-key="o/r#104"] .card-meta').click();
+  await sb.locator(".cv-toggle.collapsed").waitFor();
+  check(await sb.locator(".cv-item").count() === 0 && (await sb.locator(".cv-toggle").textContent()).includes("Conversation · 2"),
+    "once answered, Conversation reopens as one collapsed line");
+  await sb.locator(".cv-toggle").click();
+  check(await sb.locator(".cv-item").count() === 2, "expanding it shows the whole conversation");
   await page.keyboard.press("Escape");
 
   await page.locator('.card[data-key="o/r#105"] .card-meta').click();
