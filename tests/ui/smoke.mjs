@@ -300,8 +300,8 @@ try {
     && await sb.locator('textarea[data-field="ds-PRR1"]').inputValue() === "One issue with accents below.",
     "Submit starts from the pre-review's verdict and the draft's summary");
   await sb.locator('[data-pr-action="submit_draft_review"]').click();
-  await page.waitForFunction(() => !document.querySelector('#sidebar [data-pr-action="submit_draft_review"]'), null, { timeout: 5000 }).catch(() => {});
-  check(await sb.locator(".nc-verdict").count() === 0 && await sb.locator(".dc").count() === 0, "Submit review sends the draft and clears the pre-review card");
+  await page.waitForFunction(() => !document.body.classList.contains("sidebar-open"), null, { timeout: 5000 }).catch(() => {});
+  check(!(await page.evaluate(() => document.body.classList.contains("sidebar-open"))), "Submit review sends the draft and closes the sidebar");
   await page.keyboard.press("Escape");
   check(!(await sb.isVisible()), "Esc closes the sidebar");
   await page.locator(".card[data-key] .card-meta").first().click();

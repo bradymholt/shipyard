@@ -757,7 +757,7 @@ $("#sidebar").addEventListener("click", async (e) => {
         drafts.delete(`${field}-event`);
         if (pr?.pendingReviews) pr.pendingReviews.nodes = pr.pendingReviews.nodes.filter((r) => r.author?.login !== state.viewer);
       }
-      if (merged) closeSidebar();
+      if (merged || action === "submit_draft_review") closeSidebar();
       else render();
     });
   }
