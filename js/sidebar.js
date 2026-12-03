@@ -1,13 +1,13 @@
 // The PR sidebar: next steps, proposals, the pinned session, and activity.
 import { $, saveStoredSet, state, storedSet } from "./base.js";
-import { AGENT_ICONS, agoSpan, BACK_ICON, busy, clip, CLOSE_ICON, DEFAULT_AGENT_ICON, esc, fmtCode, GITHUB_ICON, showError, timeAgo } from "./html.js";
+import { AGENT_ICONS, agoSpan, BACK_ICON, busy, CLOSE_ICON, DEFAULT_AGENT_ICON, esc, fmtCode, GITHUB_ICON, showError } from "./html.js";
 import { apiCall, apiGet, apiJson, apiPost, automationHeld, saveSetting, worktreeFor } from "./server.js";
 import { applyServerPrs, prKey } from "./data.js";
 import { agentName, serverPr, serverSteps, failingChecks, findPr, isReviewPr, markMerged, markSeen, markRequested, markReviewed, REVIEW_STATES, rollupState, stageOf } from "./prs.js";
 import { agentUrl, ciLook, openAgent, openCheckoutButton, openInApp, render } from "./board.js";
 
 // One component whose sections appear when the server is connected, like the
-// worktree icons: Header, Next, Auto-approve, PR session, Activity.
+// worktree icons: Header, Next, Auto-approve, Activity.
 export let sidebarKey = null;
 
 const drafts = new Map();       // unsent text (edited replies), by field id
@@ -20,7 +20,6 @@ const shownDiffs = new Set();   // proposals whose diff was shown; Apply fix wai
 
 const detailCache = new Map();  // key -> { updatedAt, loading, data, error }
 
-let sessionChoices = null;      // { key, sessions } while the re-pin picker is open
 
 let lastSidebarHtml = "";
 
@@ -77,13 +76,8 @@ const runPassButton = (pass, cls) => `<button type="button" class="${cls}" data-
 
 export const PASS_LABELS = { feedback: "Plan for the feedback", ci_failed: "Why CI failed", pre_review: "Pre-review", re_review: "Re-review", new_session: "New session", conflicts: "Conflict resolution" };
 
-const HOW_PINNED = { "pr-url": "opened this PR", branch: "ran gh pr create for this branch",
-  latest: "latest in the checkout", manual: "picked by you", shipyard: "started by Shipyard", review: "review worktree",
-  stack: "opened another PR in this stack" };
-
 export function openSidebar(key) {
   sidebarKey = key;
-  sessionChoices = null;
   document.body.classList.add("sidebar-open");
   render();
   $("#sidebar").scrollTop = 0;
@@ -181,6 +175,18 @@ function promptButton(pr, rule, verb, cls = "") {
   return `<a class="btn-link ${cls}" data-continue="${esc(prKey(pr))}"${make} href="${esc(href)}" title="${esc(prompt)}">${esc(verb)} in new session</a>`;
 }
 
+// The pushed state pins the new session once its first turn is done.
+async function sessionStarted(key, before) {
+  for (let waited = 0; waited < 180_000; waited += 500) {
+    const cp = state.serverState?.prs?.[key];
+    if (cp?.session?.id && cp.path) return { path: cp.path, session: cp.session.id };
+    const failed = (cp?.cards || []).find((c) => c.pass === "new_session" && ["error", "raw"].includes(c.kind) && !before.has(c.id));
+    if (failed) throw new Error(failed.error || "Couldn't start the session.");
+    await new Promise((r) => setTimeout(r, 500));
+  }
+  throw new Error("The session is taking too long to start. Try again in a minute.");
+}
+
 function sidebarHeader(pr) {
   const key = prKey(pr);
   const cp = serverPr(pr);
@@ -189,9 +195,11 @@ function sidebarHeader(pr) {
   const size = pr.additions != null
     ? `<span><span class="f-add">+${pr.additions}</span> <span class="f-del">−${pr.deletions}</span> · ${pr.changedFiles} file${pr.changedFiles === 1 ? "" : "s"}</span>` : "";
   let launch = `<a class="wt-link" href="${esc(pr.url)}" target="_blank" rel="noopener" title="Open on GitHub">${GITHUB_ICON}<span>GitHub</span></a>`;
-  const target = continueTarget(pr);
   const icon = AGENT_ICONS[state.agent?.sessions] || DEFAULT_AGENT_ICON;
-  if (target) launch += sessionLink(target.path, target.session, `${icon}<span>${esc(agentName())}</span>`, "wt-link wt-agent", key);
+  if (state.agent) {
+    launch += `<button type="button" class="wt-link wt-agent" data-agent-start data-node="${esc(pr.id || "")}"
+      title="Open a ${esc(agentName())} session for this PR, starting one if there's none">${icon}<span>${esc(agentName())}</span></button>`;
+  }
   const checkout = wt || (cp?.path ? { path: cp.path, workspace: null, main: false } : null);
   if (checkout) launch += openCheckoutButton(checkout, state.launcher.name || "Open");
   return `
@@ -484,7 +492,7 @@ function nextSection(pr) {
   const key = prKey(pr);
   const cp = serverPr(pr);
   const open = !pr.mergedAt;
-  // New sessions show under PR session.
+  // A new session is opened from the header, not shown as a card.
   const cards = (cp?.cards || []).filter((c) => c.pass !== "new_session");
   let html = cards.map((c, i) => serverCardHtml(pr, c, i === 0)).join("");
   if (!html && cp) html = derivedCardHtml(pr, serverSteps(pr)[0] || (cp.chip?.kind !== "snoozed" ? cp.chip : null));
@@ -528,50 +536,6 @@ function autoApproveSection(pr) {
     <div class="auto-why">${why}</div></div></div>`;
 }
 
-function sessionSection(pr) {
-  if (!state.agent) return "";
-  const key = prKey(pr);
-  const cp = serverPr(pr);
-  const newSession = (cls) => `<button type="button" class="${cls}" data-run-pass="new_session" data-node="${esc(pr.id)}" title="Start a ${esc(agentName())} session about this PR and pin it">New session</button>`;
-  if (!cp) {
-    return `<div class="sb-section"><div class="sb-h">PR session</div><div class="sb-session">
-      <div class="sb-empty">No ${esc(agentName())} session for this PR.</div><div class="nc-actions">${newSession("")}</div></div></div>`;
-  }
-  const s = cp.session;
-  const starting = (cp.cards || []).find((c) => c.pass === "new_session");
-  if (starting?.kind === "running") {
-    return `<div class="sb-section"><div class="sb-h">PR session</div><div class="sb-session">
-      <div class="sb-empty">Starting a new ${esc(agentName())} session…</div></div></div>`;
-  }
-  const failed = ["error", "raw"].includes(starting?.kind) ? `<p class="nc-error">${esc(starting.error || "Couldn't start the session.")}</p>` : "";
-  let picker = "";
-  if (sessionChoices?.key === key) {
-    picker = sessionChoices.sessions.length
-      ? `<div class="nc-actions"><select data-field="pin-${esc(key)}">${sessionChoices.sessions.map((x) =>
-          `<option value="${esc(x.id)}"${s?.id === x.id ? " selected" : ""}>${esc(clip(x.title || x.id, 60))} · ${esc(timeAgo(x.updated * 1000))}</option>`).join("")}</select>
-          <button type="button" data-pin="${esc(key)}">Pin</button><button type="button" class="nc-quiet" data-repin-cancel>Cancel</button></div>`
-      : `<div class="sb-empty">No ${esc(agentName())} sessions in this checkout.</div>`;
-  }
-  const repin = cp.path ? `<button type="button" class="nc-quiet" data-repin="${esc(key)}">${s ? "Re-pin" : "Pin a session"}</button>` : "";
-  let body;
-  if (!s) {
-    body = `<div class="sb-empty">${cp.path ? `No ${esc(agentName())} session pinned.` : "No local checkout for this PR."}</div>
-      <div class="nc-actions">${newSession("")}${repin}</div>`;
-  } else {
-    const yours = Math.max(0, s.turns - (s.shipyardTurns || 0));
-    const ex = cp.exchange;
-    const shownAbove = ex && (cp.cards || []).some((c) => c.pass === ex.pass && c.summary === ex.summary);
-    body = `
-      <div class="sess-title">${esc(s.title || s.id)}</div>
-      <div class="sess-meta"><span class="dot ${s.live ? "ok" : "off"}"></span>${s.live ? "active now" : `idle · ${agoSpan(s.updated * 1000)}`}
-        · ${yours} yours · ${s.shipyardTurns || 0} Shipyard's${s.how ? ` · ${esc(HOW_PINNED[s.how] || s.how)}` : ""}</div>
-      ${ex ? `<div class="sess-exchange"><strong>${esc(PASS_LABELS[ex.pass] || ex.pass)}</strong> · ${agoSpan(ex.at)}${ex.mode === "fork" ? " · in a fork" : ""}${shownAbove ? "" : `<br>${fmtCode(clip(ex.summary || "", 280))}`}</div>` : ""}
-      <div class="nc-actions">${repin}
-        <button type="button" class="nc-quiet" data-unpin="${esc(key)}" title="Stop using this session for the PR">Unpin</button>${newSession("nc-quiet")}</div>`;
-  }
-  return `<div class="sb-section"><div class="sb-h">PR session</div><div class="sb-session">${failed}${body}${picker}</div></div>`;
-}
-
 function timelineEntries(d) {
   const out = [];
   for (const n of d?.timelineItems?.nodes || []) {
@@ -612,7 +576,7 @@ export function renderSidebar() {
   }
   loadDetail(sidebarKey);
   markSeen(pr);
-  const html = sidebarHeader(pr) + nextSection(pr) + autoApproveSection(pr) + sessionSection(pr) + activitySection(pr);
+  const html = sidebarHeader(pr) + nextSection(pr) + autoApproveSection(pr) + activitySection(pr);
   if (html === lastSidebarHtml) return;
   // Re-rendering on every pushed update must not eat what you're typing.
   const active = document.activeElement;
@@ -661,6 +625,16 @@ $("#sidebar").addEventListener("click", async (e) => {
   const pr = key && findPr(key);
   let btn;
   if (t("[data-close]")) return closeSidebar();
+  if ((btn = t("[data-agent-start]"))) {
+    const node = btn.dataset.node ? `&node=${encodeURIComponent(btn.dataset.node)}` : "";
+    const before = new Set((serverPr(pr)?.cards || []).map((c) => c.id));
+    return busy(btn, async () => {
+      const data = await apiCall(`api/agent-session?key=${encodeURIComponent(key)}${node}`);
+      const target = data.session ? data : await sessionStarted(key, before);
+      if (state.agent.mode === "command") await openAgent(target.path, target.session);
+      else window.location.href = agentUrl(target.path, target.session);
+    }, `Couldn't open ${agentName()}`);
+  }
   if ((btn = t("[data-continue]"))) {
     // Log it; the link itself opens the session (or the server runs the command).
     apiCall(`api/pr-action?key=${encodeURIComponent(key)}&action=continue`, {}).catch(() => {});
@@ -705,23 +679,6 @@ $("#sidebar").addEventListener("click", async (e) => {
   if ((btn = t("[data-dismiss]"))) return busy(btn, () => apiCall(`api/dismiss?card=${btn.dataset.dismiss}`));
   if ((btn = t("[data-cancel-wait]"))) return busy(btn, () => apiCall(`api/cancel-wait?card=${btn.dataset.cancelWait}`));
   if ((btn = t("[data-undo]"))) return busy(btn, () => apiCall(`api/undo?card=${btn.dataset.undo}`), "Couldn't undo");
-  if ((btn = t("[data-repin]"))) {
-    return busy(btn, async () => {
-      const data = await apiGet(`api/sessions?key=${encodeURIComponent(btn.dataset.repin)}`);
-      sessionChoices = { key: btn.dataset.repin, sessions: data.sessions };
-      lastSidebarHtml = "";
-      renderSidebar();
-    }, "Couldn't list sessions");
-  }
-  if (t("[data-repin-cancel]")) { sessionChoices = null; return renderSidebar(); }
-  if ((btn = t("[data-unpin]"))) return busy(btn, () => apiCall(`api/unpin?key=${encodeURIComponent(btn.dataset.unpin)}`));
-  if ((btn = t("[data-pin]"))) {
-    const session = fieldValue(`pin-${btn.dataset.pin}`);
-    return busy(btn, async () => {
-      await apiCall(`api/pin?key=${encodeURIComponent(btn.dataset.pin)}&session=${encodeURIComponent(session || "")}`);
-      sessionChoices = null;
-    });
-  }
   if ((btn = t("button.nc-run"))) {
     // A button that throws away writing asks once more, on itself.
     if (btn.dataset.confirm && !btn.dataset.armed) {

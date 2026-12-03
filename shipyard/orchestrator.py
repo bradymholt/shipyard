@@ -1293,6 +1293,27 @@ class Orchestrator:
             raise ValueError("That pass is already running for this commit.")
         return {"ok": True, "card": card}
 
+    def agent_session(self, key, node_id=None):
+        """The session the sidebar's agent button opens: the pinned one while its transcript
+        is still there, else one found in the checkout, else a new one, started now."""
+        if not self.adapter:
+            raise ValueError("No coding agent is set up.")
+        pin = self.db.pin(key)
+        if pin and pin.get("session_id") and self.adapter.session_file(pin["path"], pin["session_id"]):
+            return {"ok": True, "path": pin["path"], "session": pin["session_id"]}
+        busy = [p["name"] for p in self.db.passes(key) if p["status"] in ("queued", "running")]
+        if "new_session" in busy:
+            return {"ok": True, "starting": True}
+        snap = self.db.pr(key)
+        # A running pass's transcript would win the "latest session" fallback.
+        if snap and not busy:
+            pin = self.ensure_pin(snap, force=True)
+            if pin and pin.get("session_id"):
+                self.publish()
+                return {"ok": True, "path": pin["path"], "session": pin["session_id"]}
+        self.run_pass_now(key, "new_session", node_id)
+        return {"ok": True, "starting": True}
+
     def sessions_for(self, key):
         snap = self.snapshot_or_error(key)
         path = self.checkout_for(snap)

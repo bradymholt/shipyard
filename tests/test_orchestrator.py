@@ -1079,6 +1079,18 @@ class PageRequests(OrchestratorCase):
         self.idle()
         self.assertEqual(self.comp.db.pin("o/r#9")["session_id"], "fresh-1")
 
+    def test_agent_session_opens_a_found_session_or_starts_one(self):
+        self.gh.put(pr_node(), "author:@me")
+        self.gh.put(pr_node(number=2, author="alice"), "review-requested:@me")
+        self.poll()
+        self.comp.db.set_pin("o/r#1", "/x", None, "unpinned")
+        self.assertEqual(self.comp.agent_session("o/r#1")["session"], "s-open")
+        self.agent.find_pr_session = lambda *a, **kw: None
+        self.assertEqual(self.comp.agent_session("o/r#2"), {"ok": True, "starting": True})
+        self.assertEqual(self.comp.agent_session("o/r#2"), {"ok": True, "starting": True})
+        self.idle()
+        self.assertEqual(self.comp.db.pin("o/r#2")["session_id"], "fresh-1")
+
     def test_unknown_pr(self):
         with self.assertRaises(LookupError):
             self.comp.do_action("o/r#404", "merge", {})
