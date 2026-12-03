@@ -200,8 +200,16 @@ def main():
     os.utime(transcript, (time.time() - 7200, time.time() - 7200))
 
     class DemoAgent(FakeAgent):
+        started = set()
+
+        def run(self, cwd, prompt, *args, **kw):
+            result = super().run(cwd, prompt, *args, **kw)
+            if "started this session" in prompt:
+                self.started.add(result["session_id"])
+            return result
+
         def session_file(self, path, sid):
-            return transcript if sid == "s-open" else None
+            return transcript if sid == "s-open" or sid in self.started else None
 
         def user_messages(self, text):
             return ClaudeCode().user_messages(text)

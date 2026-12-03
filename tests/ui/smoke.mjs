@@ -174,8 +174,6 @@ try {
   await page.keyboard.type("j");
   check(await page.locator('.card.selected[data-key="o/r#101"]').count() === 1, "typing j in a field doesn't move to another card");
   await page.keyboard.press("Backspace");
-  check(await sb.locator(".sess-exchange").count() === 1 && !(await sb.locator(".sess-exchange").textContent()).includes("Rev questions"),
-    "PR session doesn't repeat a summary the card above already shows");
   check((await sb.locator(".next-card .primary").allTextContents()).join() === "Post reply", "a card's first runnable proposal is its one primary button");
   await page.waitForTimeout(400);
   const lefts = await page.evaluate(() => [".header-inner", ".container"].map((s) => document.querySelector(s).getBoundingClientRect().left));
@@ -184,8 +182,9 @@ try {
   check((await sb.locator(".sb-title a").getAttribute("href"))?.endsWith("/pull/101"), "the sidebar title links to the PR on GitHub");
   check((await sb.locator(".next-card.first p").first().textContent()).includes("Rev questions the retry count"), "Next card shows the agent's judgment");
   check(await sb.locator(".next-card.first p code").first().textContent() === "MAX_RETRIES", "backticks in the agent's summary render as code");
-  check((await sb.locator(".sess-title").textContent()).includes("Add retries to the webhook sender"), "PR session shows the pinned session's title");
-  check((await sb.locator(".sess-meta").textContent()).includes("2 yours · 1 Shipyard's"), "session turn counts split yours vs Shipyard's");
+  const opened = page.waitForResponse((r) => r.url().includes("/api/agent-session"));
+  await sb.locator("button.wt-agent[data-agent-start]").click();
+  check((await (await opened).json()).session === "s-open", "the header's agent button opens the PR's pinned session");
   await page.waitForSelector("#sidebar .sb-activity li");
   check(await sb.locator(".sb-activity .act-shipyard").count() > 0, "Activity includes Shipyard's own actions");
   const timeline = await page.waitForFunction(() => document.querySelector("#sidebar .sb-activity")?.textContent.includes("Retry failed deliveries"),
@@ -350,6 +349,12 @@ try {
   check(!(await page.evaluate(() => document.body.classList.contains("sidebar-open"))), "Submit review sends the re-review and closes the sidebar");
   await page.keyboard.press("Escape");
   check(!(await sb.isVisible()), "Esc closes the sidebar");
+  await page.locator('.card[data-key="o/r#205"] .card-meta').click();
+  check(!(await page.evaluate(() => window.__dashboard.state.serverState.prs["o/r#205"].session)), "a PR you only commented on has no session yet");
+  await sb.locator("button.wt-agent[data-agent-start]").click();
+  check(await page.waitForFunction(() => window.__dashboard.state.serverState.prs["o/r#205"].session?.id, null, { timeout: 10000 }).then(() => true, () => false)
+    && !(await page.locator("#error-dialog[open]").count()), "the header's agent button starts a session when the PR has none");
+  await page.keyboard.press("Escape");
   await page.locator(".card[data-key] .card-meta").first().click();
   await sb.locator(".sb-h").first().click();
   check(await sb.isVisible(), "a click inside the sidebar keeps it open");

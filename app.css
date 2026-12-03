@@ -384,7 +384,7 @@ dialog#welcome-dialog::backdrop { background: var(--scrim); }
 }
 .pr-icon { flex: none; margin-top: 0.1875rem; }
 .pr-icon.merged svg { fill: var(--purple); }
-.card-title code, .sb-title code, .next-card code, .sess-exchange code {
+.card-title code, .sb-title code, .next-card code {
   font-family: var(--mono); font-size: 0.85em; font-weight: 500;
   background: var(--bg-inset); padding: 0.05em 0.35em; border-radius: 0.3em;
 }
@@ -742,11 +742,6 @@ body.sidebar-open #sidebar { transform: none; visibility: visible; }
 .sb-auto .auto-why { color: var(--fg-muted); font: 500 0.6875rem var(--sans); }
 .sb-auto .auto-why a { color: var(--teal); text-decoration: underline; text-underline-offset: 2px; }
 .next-card .nc-held { color: var(--gold-text); font-size: 0.75rem; border-left: 2px solid var(--gold); padding-left: 0.5rem; }
-.sb-session { font-size: 0.75rem; display: flex; flex-direction: column; gap: 0.25rem; }
-.sb-session .sess-title { font-weight: 600; font-size: 0.8125rem; }
-.sb-session .sess-meta { display: flex; align-items: center; gap: 0.375rem; color: var(--fg-muted); font: 500 0.6875rem var(--sans); flex-wrap: wrap; }
-.sb-session .sess-exchange { color: var(--fg-muted); background: var(--bg-inset); border-radius: 0.375rem; padding: 0.375rem 0.5rem; }
-.sb-session select { font-size: 0.75rem; padding: 0.1875rem 0.5rem; max-width: 100%; }
 .f-add { color: var(--green-text); }
 .f-del { color: var(--red-text); }
 .btn-link {
