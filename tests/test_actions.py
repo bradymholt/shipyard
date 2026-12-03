@@ -103,6 +103,14 @@ class Actions(unittest.TestCase):
         self.assertIn("updatePullRequestReviewComment", gh.calls[0][1])
         self.assertEqual(gh.calls[0][2], {"id": "PRC1", "body": "Better."})
 
+    def test_submit_draft_review(self):
+        gh = RecordingGitHub()
+        result = actions.run(gh, "submit_draft_review", snap(), {"review_id": "R1", "event": "APPROVE", "body": " LGTM "})
+        self.assertEqual(result, "submitted your review: approved")
+        self.assertEqual(gh.calls[0][2], {"id": "R1", "event": "APPROVE", "body": "LGTM"})
+        with self.assertRaises(actions.ActionError):
+            actions.run(gh, "submit_draft_review", snap(), {"review_id": "R1", "event": "MERGE"})
+
     def test_rerequest_splits_users_and_teams(self):
         gh = RecordingGitHub()
         actions.run(gh, "rerequest_review", snap(), {"reviewers": ["jm", "team:web"]})

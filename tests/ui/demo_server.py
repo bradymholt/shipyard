@@ -70,12 +70,16 @@ class DemoGitHub(FakeGitHub):
                 if c["id"] == variables["id"]:
                     c["body"] = variables["body"]
             return {}
+        if "submitPullRequestReview" in query:
+            self.draft = None
+            return {}
         if "deletePullRequestReviewComment" in query:
             self.draft = [c for c in self.draft if c["id"] != variables["id"]]
             return {}
         if "node(id:" in query:
             return {"node": {
-                "pendingReviews": {"nodes": [{"id": "PRR1", "author": {"login": "me"}, "comments": {"nodes": copy.deepcopy(self.draft)}}]},
+                "pendingReviews": {"nodes": [{"id": "PRR1", "body": "One issue with accents below.", "author": {"login": "me"},
+                                              "comments": {"nodes": copy.deepcopy(self.draft)}}] if self.draft is not None else []},
                 "timelineItems": {"nodes": [
                 {"__typename": "PullRequestCommit", "commit": {"messageHeadline": "Retry failed deliveries",
                                                                 "committedDate": ago(hours=5)}},

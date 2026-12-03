@@ -274,7 +274,7 @@ try {
   check((await sb.locator('a.btn-link:has-text("Finish review on GitHub")').getAttribute("href")).endsWith("/files"), "pre-review drafts on GitHub and links to the diff");
   check(await sb.locator('.next-card :text("Continue in")').count() === 0, "a review card has no Continue button");
   await sb.locator("#sidebar .dc textarea, .dc textarea").first().waitFor({ timeout: 5000 }).catch(() => {});
-  check(await sb.locator(".dc").count() === 2 && await sb.locator(".dc-code .hl").first().textContent().then((t) => t.includes("return [w.lower()")),
+  check(await sb.locator('textarea[data-field^="dc-"]').count() === 2 && await sb.locator(".dc-code .hl").first().textContent().then((t) => t.includes("return [w.lower()")),
     "the pre-review card shows each draft comment under its code, with the commented line marked");
   await sb.locator('textarea[data-field="dc-PRC1"]').fill("Accents get stripped before exact matches.");
   await sb.locator('[data-pr-action="edit_draft_comment"][data-comment-id="PRC1"]').click();
@@ -285,7 +285,7 @@ try {
   check((await del.textContent()).includes("Delete this comment?"), "Delete asks once more");
   await del.click();
   await page.waitForFunction(() => !document.querySelector('#sidebar textarea[data-field="dc-PRC2"]'), null, { timeout: 5000 }).catch(() => {});
-  check(await sb.locator(".dc").count() === 1, "a confirmed Delete removes the draft comment");
+  check(await sb.locator('textarea[data-field^="dc-"]').count() === 1, "a confirmed Delete removes the draft comment");
   check((await sb.locator(".nc-verdict").textContent()).includes("Request changes"), "the pre-review leads with its verdict");
   check(!(await sb.locator(".next-card.first").textContent()).includes("Solid overall"), "a review card with a verdict leaves out the summary");
   const auto = sb.locator("input[data-auto-approve]");
@@ -296,6 +296,12 @@ try {
   check(!(await auto.isChecked()), "unchecking auto-approve saves your choice");
   await page.waitForTimeout(400);
   if (shots) await page.screenshot({ path: `${shots}/sidebar-review.png` });
+  check(await sb.locator('select[data-field="ds-PRR1-event"]').inputValue() === "REQUEST_CHANGES"
+    && await sb.locator('textarea[data-field="ds-PRR1"]').inputValue() === "One issue with accents below.",
+    "Submit starts from the pre-review's verdict and the draft's summary");
+  await sb.locator('[data-pr-action="submit_draft_review"]').click();
+  await page.waitForFunction(() => !document.querySelector('#sidebar [data-pr-action="submit_draft_review"]'), null, { timeout: 5000 }).catch(() => {});
+  check(await sb.locator(".nc-verdict").count() === 0 && await sb.locator(".dc").count() === 0, "Submit review sends the draft and clears the pre-review card");
   await page.keyboard.press("Escape");
   check(!(await sb.isVisible()), "Esc closes the sidebar");
   await page.locator(".card[data-key] .card-meta").first().click();
