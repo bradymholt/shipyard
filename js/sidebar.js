@@ -1,7 +1,7 @@
 // The PR sidebar: next steps, proposals, and the conversation.
 import { $, saveStoredSet, state, storedSet } from "./base.js";
 import { AGENT_ICONS, agoSpan, BACK_ICON, busy, CLOSE_ICON, DEFAULT_AGENT_ICON, esc, fmtCode, fmtMarkdown, GITHUB_ICON, LANE_CHEVRON, showError } from "./html.js";
-import { apiCall, apiGet, apiJson, apiPost, automationHeld, saveSetting, worktreeFor } from "./server.js";
+import { apiCall, apiGet, automationHeld, saveSetting, worktreeFor } from "./server.js";
 import { applyServerPrs, prKey } from "./data.js";
 import { agentName, serverPr, serverSteps, failingChecks, findPr, fromOthers, isBot, isReviewPr, markMerged, markSeen, markRequested, markReviewed, REVIEW_STATES, rollupState, stageOf } from "./prs.js";
 import { agentUrl, ciLook, openAgent, openCheckoutButton, openInApp, render } from "./board.js";
@@ -170,20 +170,14 @@ function continueButton(pr, cls = "") {
   return target ? sessionLink(target.path, target.session, `Continue in ${esc(agentName())}`, `btn-link ${cls}`, prKey(pr)) : "";
 }
 
-// A new session with the rule's prompt typed in; agents without a prompt URL resume instead.
+// Opens the PR's session like the header button, with the rule's prompt on the clipboard to paste in.
 function promptButton(pr, rule, verb, cls = "") {
-  const url = state.agent?.prompt_url;
-  const template = state.rules?.[rule]?.prompt;
-  if (!url || !template) return continueButton(pr, cls);
+  if (!state.agent) return "";
+  const template = state.rules?.[rule]?.prompt || "";
   const prompt = template.replaceAll("{url}", pr.url).replaceAll("{repo}", pr.repository?.nameWithOwner || "")
     .replaceAll("{number}", pr.number).replaceAll("{branch}", pr.headRefName || "").replaceAll("{base}", pr.baseRefName || "");
-  // A pin can sit in a clone that has since switched off your branch.
-  const review = isReviewPr(pr);
-  const path = (review ? continueTarget(pr)?.path || worktreeFor(pr)?.path || serverPr(pr)?.path : worktreeFor(pr)?.path) || "";
-  const link = url.replaceAll("{prompt}", encodeURIComponent(prompt));
-  const make = path || review ? "" : ` data-make-worktree="${esc(link)}"`;
-  const href = link.replaceAll("{path}", encodeURIComponent(path));
-  return `<a class="btn-link ${cls}" data-continue="${esc(prKey(pr))}"${make} href="${esc(href)}" title="${esc(prompt)}">${esc(verb)} in new session</a>`;
+  return `<button type="button" class="${cls}" data-agent-start data-node="${esc(pr.id || "")}"${prompt ? ` data-prompt="${esc(prompt)}"` : ""}
+    title="Open this PR's ${esc(agentName())} session${prompt ? ", with the prompt copied to paste in" : ""}">${esc(verb)} in ${esc(agentName())}</button>`;
 }
 
 // The pushed state pins the new session once its first turn is done.
@@ -697,23 +691,25 @@ $("#sidebar").addEventListener("click", async (e) => {
   if ((btn = t("[data-agent-start]"))) {
     const node = btn.dataset.node ? `&node=${encodeURIComponent(btn.dataset.node)}` : "";
     const before = new Set((serverPr(pr)?.cards || []).map((c) => c.id));
-    return busy(btn, async () => {
+    // The clipboard only takes writes during the click itself.
+    const copied = btn.dataset.prompt ? navigator.clipboard.writeText(btn.dataset.prompt).then(() => true, () => false) : null;
+    await busy(btn, async () => {
       const data = await apiCall(`api/agent-session?key=${encodeURIComponent(key)}${node}`);
       const target = data.session ? data : await sessionStarted(key, before);
       if (state.agent.mode === "command") await openAgent(target.path, target.session);
       else window.location.href = agentUrl(target.path, target.session);
     }, `Couldn't open ${agentName()}`);
+    if (copied && await copied && btn.isConnected) {
+      const label = btn.innerHTML;
+      btn.textContent = "Prompt copied, paste it in";
+      setTimeout(() => { if (btn.isConnected) btn.innerHTML = label; }, 3000);
+    }
+    return;
   }
   if ((btn = t("[data-continue]"))) {
     // Log it; the link itself opens the session (or the server runs the command).
     apiCall(`api/pr-action?key=${encodeURIComponent(key)}&action=continue`, {}).catch(() => {});
-    if (btn.dataset.makeWorktree && pr) {
-      e.preventDefault();
-      await busy(btn, async () => {
-        const data = await apiJson(await apiPost(`branch-worktree?repo=${encodeURIComponent(pr.repository?.nameWithOwner || "")}&branch=${encodeURIComponent(pr.headRefName || "")}`));
-        window.location.href = btn.dataset.makeWorktree.replaceAll("{path}", encodeURIComponent(data.path));
-      });
-    } else if (btn.dataset.agentSession) {
+    if (btn.dataset.agentSession) {
       e.preventDefault();
       await busy(btn, () => openAgent(btn.dataset.agentPath, btn.dataset.agentSession));
     }

@@ -45,7 +45,7 @@ function check(cond, message) {
 
 // The first page starts with views in local storage, where they used to live.
 async function openPage(browser, port, viewport = { width: 1440, height: 900 }, localViews = false) {
-  const context = await browser.newContext({ viewport, reducedMotion: "reduce" });
+  const context = await browser.newContext({ viewport, reducedMotion: "reduce", permissions: ["clipboard-read", "clipboard-write"] });
   if (localViews) {
     await context.addInitScript(() => {
       if (sessionStorage.getItem("seeded")) return;
@@ -194,9 +194,12 @@ try {
   check((await (await opened).json()).session === "s-open", "the header's agent button opens the PR's pinned session");
   if (shots) await page.screenshot({ path: `${shots}/sidebar-feedback.png` });
 
-  const respond = await sb.locator('a.btn-link:has-text("Address in")').getAttribute("href");
-  check(respond?.startsWith("claude://code/new?folder=") && respond.includes(`q=${encodeURIComponent("Address the review feedback on https://github.com/o/r/pull/101 (branch me/webhook-retry)")}`),
-    "Address opens a new session with the feedback prompt typed in");
+  const address = sb.locator('button[data-agent-start]:has-text("Address in Claude Code")');
+  const addressed = page.waitForResponse((r) => r.url().includes("/api/agent-session"));
+  await address.click();
+  check((await (await addressed).json()).session === "s-open", "Address in Claude Code opens the PR's session, like the header button");
+  check((await page.evaluate(() => navigator.clipboard.readText())).startsWith("Address the review feedback on https://github.com/o/r/pull/101 (branch me/webhook-retry)"),
+    "Address copies the feedback prompt to paste in");
   check((await sb.locator(".nc-proposal a.nc-thread").getAttribute("href"))?.endsWith("/pull/101#discussion_r501"), "drafted reply links to its review thread");
   check((await sb.locator(".nc-proposal .nc-snippet").textContent())?.includes("+    retries = 5"), "drafted reply shows the code it answers");
   check(await sb.locator(".nc-proposal a.nc-thread").evaluate((a) => getComputedStyle(a).textDecorationLine) === "underline", "thread link looks like a link");
