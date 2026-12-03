@@ -1295,6 +1295,13 @@ class Orchestrator:
         self.publish()
         return {"ok": True}
 
+    def dismiss_approval(self, key):
+        self.snapshot_or_error(key)
+        self.db.dismiss_approval(key)
+        self.db.log(key, "dismissed the reply to approval")
+        self.publish()
+        return {"ok": True}
+
     def snooze(self, key, hours):
         until = None
         if hours:
@@ -1426,7 +1433,7 @@ class Orchestrator:
             key = snap["key"]
             on_base = {} if "failing" in (snap.get("pending") or {}) else self.base_failures.get(key, {})
             view = {**snap, **(snap.get("pending") or {}), **self.stacks.get(key, {}), **on_base,
-                    "approval_runs": self.approval_runs(snap)}
+                    "approval_runs": self.approval_runs(snap), "approval_dismissed": self.db.approval_dismissed(key)}
             pin = self.db.pin(key)
             session = None
             if pin and pin.get("session_id") and pin.get("path"):

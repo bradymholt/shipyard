@@ -62,7 +62,7 @@ class Handler(http.server.SimpleHTTPRequestHandler):
     BRANCH_ACTIONS = {"/open-in-main", "/branch-worktree", "/open-app", "/open-agent"}
     CHECKOUT_ACTIONS = {"/open-in-main", "/branch-worktree"}
     API_ACTIONS = {"/api/snooze", "/api/pin", "/api/unpin", "/api/run-pass", "/api/agent-session",
-                         "/api/card-action", "/api/dismiss", "/api/undo", "/api/cancel-wait",
+                         "/api/card-action", "/api/dismiss", "/api/dismiss-approval", "/api/undo", "/api/cancel-wait",
                          "/api/pr-action", "/api/auto-approve",
                          "/api/check-now", "/api/rescan-worktrees", "/api/settings",
                          "/api/current-view", "/api/automation",
@@ -273,6 +273,7 @@ class Handler(http.server.SimpleHTTPRequestHandler):
             "agent-session": lambda c: c.agent_session(arg("key"), arg("node") or None),
             "card-action": lambda c: c.card_action(card_id(), int(arg("index") or 0), body.get("payload")),
             "dismiss": lambda c: c.dismiss(card_id()),
+            "dismiss-approval": lambda c: c.dismiss_approval(arg("key")),
             "undo": lambda c: c.undo(card_id()),
             "cancel-wait": lambda c: c.cancel_wait(card_id()),
             "check-now": lambda c: c.check_now(bool(body.get("merged"))),

@@ -170,14 +170,11 @@ function continueButton(pr, cls = "") {
   return target ? sessionLink(target.path, target.session, `Continue in ${esc(agentName())}`, `btn-link ${cls}`, prKey(pr)) : "";
 }
 
-// Opens the PR's session like the header button, with the rule's prompt on the clipboard to paste in.
-function promptButton(pr, rule, verb, cls = "") {
+// Opens the PR's session like the header button.
+function promptButton(pr, verb, cls = "") {
   if (!state.agent) return "";
-  const template = state.rules?.[rule]?.prompt || "";
-  const prompt = template.replaceAll("{url}", pr.url).replaceAll("{repo}", pr.repository?.nameWithOwner || "")
-    .replaceAll("{number}", pr.number).replaceAll("{branch}", pr.headRefName || "").replaceAll("{base}", pr.baseRefName || "");
-  return `<button type="button" class="${cls}" data-agent-start data-node="${esc(pr.id || "")}"${prompt ? ` data-prompt="${esc(prompt)}"` : ""}
-    title="Open this PR's ${esc(agentName())} session${prompt ? ", with the prompt copied to paste in" : ""}">${esc(verb)} in ${esc(agentName())}</button>`;
+  return `<button type="button" class="${cls}" data-agent-start data-node="${esc(pr.id || "")}"
+    title="Open this PR's ${esc(agentName())} session">${esc(verb)} in ${esc(agentName())}</button>`;
 }
 
 // The pushed state pins the new session once its first turn is done.
@@ -356,7 +353,7 @@ function proposalHtml(pr, card, p, i, bare = false, lead = false) {
 function afterApprovalButton(pr) {
   const kinds = serverSteps(pr).map((s) => s.kind);
   return kinds.includes("merge") ? `<button type="button" class="nc-run" data-pr-action="merge">Merge</button>`
-    : kinds.includes("resolve_conflicts") ? promptButton(pr, "resolve_conflicts", "Resolve conflicts") : "";
+    : kinds.includes("resolve_conflicts") ? promptButton(pr, "Resolve conflicts") : "";
 }
 
 function serverCardHtml(pr, card, first) {
@@ -396,7 +393,7 @@ function serverCardHtml(pr, card, first) {
   }
   const chip = card.pass === "feedback"
     ? serverSteps(pr).find((s) => s.kind === "address_feedback" || s.kind === "rerequest_review") : null;
-  const rerequest = card.pass === "feedback" ? (chip?.approval ? afterApprovalButton(pr) : "") + promptButton(pr, "address_feedback", "Address")
+  const rerequest = card.pass === "feedback" ? (chip?.approval ? afterApprovalButton(pr) : "") + promptButton(pr, "Address")
     + (chip?.approval ? "" : rerequestButton(chip?.reviewers, card.id)) : "";
   const review = card.pass === "pre_review" || card.pass === "re_review";
   const openKept = card.kept
@@ -464,11 +461,11 @@ function derivedCardHtml(pr, chip) {
     const verb = chip.approval ? "approved with comments"
       : pr.reviewDecision === "CHANGES_REQUESTED" ? "requested changes" : "left review comments";
     body = `${chip.reviewers.join(", ")} ${verb}${open ? ` · ${open} open thread${open === 1 ? "" : "s"}` : ""}.`;
-    actionsHtml = (chip.approval ? afterApprovalButton(pr) : "") + promptButton(pr, "address_feedback", "Address", chip.approval ? "" : "primary")
+    actionsHtml = (chip.approval ? afterApprovalButton(pr) : "") + promptButton(pr, "Address", chip.approval ? "" : "primary")
       + (chip.approval ? "" : rerequest);
   } else if (chip.kind === "resolve_conflicts") {
     body = `This branch conflicts with ${pr.baseRefName || "its base"}, so it can't merge until they're resolved.`;
-    actionsHtml = `<button type="button" class="nc-run primary" data-run-pass="conflicts">Fix conflicts</button>` + promptButton(pr, "resolve_conflicts", "Resolve");
+    actionsHtml = `<button type="button" class="nc-run primary" data-run-pass="conflicts">Fix conflicts</button>` + promptButton(pr, "Resolve");
   } else if (chip.kind === "update_branch") {
     body = `#${chip.parent}, which this is stacked on, has ${chip.behind} commit${chip.behind === 1 ? "" : "s"} ${pr.headRefName || "this branch"} doesn't. Bring them in on GitHub:`;
     actionsHtml = `<button type="button" class="nc-run" data-pr-action="update_branch" data-method="merge">Merge ${esc(pr.baseRefName || "base")} in</button>`
@@ -495,7 +492,9 @@ function derivedCardHtml(pr, chip) {
   } else {
     return "";
   }
-  return `<div class="next-card first"><div class="nc-head">${esc(chip.label)}</div><p class="nc-reason">${esc(body)}</p>
+  const x = chip.kind === "address_feedback" && chip.approval
+    ? `<button type="button" class="sb-close nc-x" data-dismiss-approval="${esc(key)}" title="Dismiss until they say something new" aria-label="Dismiss">${CLOSE_ICON}</button>` : "";
+  return `<div class="next-card first"><div class="nc-head">${esc(chip.label)}${x}</div><p class="nc-reason">${esc(body)}</p>
     <div class="nc-actions">${actionsHtml}</div>${chip.kind === "review" ? suggestHtml("pre_review") : ""}</div>`;
 }
 
@@ -691,20 +690,12 @@ $("#sidebar").addEventListener("click", async (e) => {
   if ((btn = t("[data-agent-start]"))) {
     const node = btn.dataset.node ? `&node=${encodeURIComponent(btn.dataset.node)}` : "";
     const before = new Set((serverPr(pr)?.cards || []).map((c) => c.id));
-    // The clipboard only takes writes during the click itself.
-    const copied = btn.dataset.prompt ? navigator.clipboard.writeText(btn.dataset.prompt).then(() => true, () => false) : null;
-    await busy(btn, async () => {
+    return busy(btn, async () => {
       const data = await apiCall(`api/agent-session?key=${encodeURIComponent(key)}${node}`);
       const target = data.session ? data : await sessionStarted(key, before);
       if (state.agent.mode === "command") await openAgent(target.path, target.session);
       else window.location.href = agentUrl(target.path, target.session);
     }, `Couldn't open ${agentName()}`);
-    if (copied && await copied && btn.isConnected) {
-      const label = btn.innerHTML;
-      btn.textContent = "Prompt copied, paste it in";
-      setTimeout(() => { if (btn.isConnected) btn.innerHTML = label; }, 3000);
-    }
-    return;
   }
   if ((btn = t("[data-continue]"))) {
     // Log it; the link itself opens the session (or the server runs the command).
@@ -760,6 +751,7 @@ $("#sidebar").addEventListener("click", async (e) => {
     lastSidebarHtml = "";
     return renderSidebar();
   }
+  if ((btn = t("[data-dismiss-approval]"))) return busy(btn, () => apiCall(`api/dismiss-approval?key=${encodeURIComponent(btn.dataset.dismissApproval)}`));
   if ((btn = t("[data-dismiss]"))) return busy(btn, () => apiCall(`api/dismiss?card=${btn.dataset.dismiss}`));
   if ((btn = t("[data-cancel-wait]"))) return busy(btn, () => apiCall(`api/cancel-wait?card=${btn.dataset.cancelWait}`));
   if ((btn = t("[data-undo]"))) return busy(btn, () => apiCall(`api/undo?card=${btn.dataset.undo}`), "Couldn't undo");

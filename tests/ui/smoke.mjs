@@ -45,7 +45,7 @@ function check(cond, message) {
 
 // The first page starts with views in local storage, where they used to live.
 async function openPage(browser, port, viewport = { width: 1440, height: 900 }, localViews = false) {
-  const context = await browser.newContext({ viewport, reducedMotion: "reduce", permissions: ["clipboard-read", "clipboard-write"] });
+  const context = await browser.newContext({ viewport, reducedMotion: "reduce" });
   if (localViews) {
     await context.addInitScript(() => {
       if (sessionStorage.getItem("seeded")) return;
@@ -132,6 +132,9 @@ try {
   await page.waitForSelector('#sidebar .next-card:has-text("approved with comments")');
   check(await page.locator('#sidebar .next-card [data-pr-action="merge"]').count() === 1,
     "an approval with comments on a mergeable PR offers Merge on its card");
+  await page.locator('#sidebar .next-card:has-text("approved with comments") [data-dismiss-approval]').click();
+  await page.waitForFunction(() => !document.querySelector("#sidebar [data-dismiss-approval]"), null, { timeout: 5000 }).catch(() => {});
+  check(!(await chipText(page, 109))?.includes("Reply to approval"), "Dismiss clears Reply to approval");
   const thread = page.locator('#sidebar .cv-item:has(code:text("docs/lookups.md:4"))');
   await thread.waitFor();
   await thread.locator("[data-cv-reply]").click();
@@ -198,8 +201,6 @@ try {
   const addressed = page.waitForResponse((r) => r.url().includes("/api/agent-session"));
   await address.click();
   check((await (await addressed).json()).session === "s-open", "Address in Claude Code opens the PR's session, like the header button");
-  check((await page.evaluate(() => navigator.clipboard.readText())).startsWith("Address the review feedback on https://github.com/o/r/pull/101 (branch me/webhook-retry)"),
-    "Address copies the feedback prompt to paste in");
   check((await sb.locator(".nc-proposal a.nc-thread").getAttribute("href"))?.endsWith("/pull/101#discussion_r501"), "drafted reply links to its review thread");
   check((await sb.locator(".nc-proposal .nc-snippet").textContent())?.includes("+    retries = 5"), "drafted reply shows the code it answers");
   check(await sb.locator(".nc-proposal a.nc-thread").evaluate((a) => getComputedStyle(a).textDecorationLine) === "underline", "thread link looks like a link");
