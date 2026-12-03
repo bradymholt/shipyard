@@ -542,6 +542,8 @@ function loadErrorHtml() {
   return `<div class="error-box">${esc(githubProblem())}</div>`;
 }
 
+const togglesInFlight = new Set();
+
 listBody.addEventListener("click", async (e) => {
   const chip = e.target.closest("button.next-row");
   if (chip) { openSidebar(chip.dataset.open); return; }
@@ -598,10 +600,23 @@ listBody.addEventListener("click", async (e) => {
   if (!togglePr) return;
   const ready = toggle.classList.contains("draft-toggle");
   const action = ready ? "mark_ready" : toggle.dataset.action === "enable" ? "enable_auto_merge" : "disable_auto_merge";
-  await busy(toggle, async () => {
+  if (togglesInFlight.has(togglePr.id)) return;
+  togglesInFlight.add(togglePr.id);
+  // Show the change now; a refusal puts back what the server last pushed.
+  if (ready) togglePr.isDraft = false;
+  else if (action === "enable_auto_merge") {
+    Object.assign(togglePr, { autoMergeRequest: { enabledAt: new Date().toISOString() }, viewerCanDisableAutoMerge: true });
+  } else Object.assign(togglePr, { autoMergeRequest: null, viewerCanEnableAutoMerge: true });
+  render();
+  try {
     await apiCall(`api/pr-action?key=${encodeURIComponent(prKey(togglePr))}&action=${action}`, { payload: {} });
     markSeen(togglePr);
-  }, ready ? "Couldn't mark it ready" : "Couldn't change auto-merge");
+  } catch (err) {
+    applyServerPrs();
+    showError(err.message, `${ready ? "Couldn't mark it ready" : "Couldn't change auto-merge"} on ${prKey(togglePr)}`);
+  } finally {
+    togglesInFlight.delete(togglePr.id);
+  }
   render();
 });
 
