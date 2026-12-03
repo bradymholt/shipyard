@@ -291,11 +291,18 @@ function mergeCheckHtml(pr, field) {
       <input type="checkbox" data-merge-on-approve="${esc(field)}"${mergeOnApprove() ? " checked" : ""}> Merge once green${gated ? ", after approving the waiting workflows" : ""}</label>`;
 }
 
+// What happens with an approval, together above the button that approves: merging now, and approving later.
+function approveOptionsHtml(pr, card, field, approving) {
+  const review = card.pass === "pre_review" || card.pass === "re_review";
+  const opts = (approving ? mergeCheckHtml(pr, field) : "") + (review ? autoApproveHtml(pr, card.auto_held) : "");
+  return opts && `<div class="nc-opts">${opts}</div>`;
+}
+
 function submitDraftHtml(pr, card, p, review) {
   const field = `ds-${review.id}`;
   const event = drafts.get(`${field}-event`) || p.payload?.event || "COMMENT";
   return `<div class="dc"><div class="nc-snippet-where">Summary</div>${textField(field, review.body)}
-    ${event === "APPROVE" ? mergeCheckHtml(pr, field) : ""}<div class="nc-actions"><select data-field="${esc(field)}-event" aria-label="Verdict">${Object.entries(EVENT_LABELS).map(([e, label]) =>
+    ${approveOptionsHtml(pr, card, field, event === "APPROVE")}<div class="nc-actions"><select data-field="${esc(field)}-event" aria-label="Verdict">${Object.entries(EVENT_LABELS).map(([e, label]) =>
       `<option value="${e}"${e === event ? " selected" : ""}>${label}</option>`).join("")}</select>
       <button type="button" class="nc-run primary" data-pr-action="submit_draft_review" data-review-id="${esc(review.id)}"
         data-field="${esc(field)}" data-done-card="${card.id}">Submit review</button></div></div>`;
@@ -329,7 +336,7 @@ function proposalHtml(pr, card, p, i, bare = false, lead = false) {
     body += `<div class="nc-pills">${state.approveReplies.map((r) => `<button type="button" class="nc-pill" data-fill="${esc(field)}" data-text="${esc(r)}">${esc(r)}</button>`).join("")}</div>`;
   }
   if (TEXT_ACTIONS.has(p.action)) body += textField(field, p.payload?.body);
-  if (p.action === "approve") body += mergeCheckHtml(pr, field);
+  if (p.action === "approve") body += approveOptionsHtml(pr, card, field, true);
   if (p.action === "submit_review") {
     const event = drafts.get(`${field}-event`) || p.payload?.event || "COMMENT";
     body += `<div class="nc-actions"><select data-field="${field}-event">${["COMMENT", "APPROVE", "REQUEST_CHANGES"].map((e) =>
@@ -407,8 +414,9 @@ function serverCardHtml(pr, card, first) {
     ? sessionLink(card.kept.path, card.kept.session, review ? "Open the review session" : "Open the session", "btn-link", prKey(pr)) : "";
   const vi = verdictProposal(card);
   const verdict = vi >= 0 ? verdictHtml(card.proposals[vi]) : "";
+  const grouped = review && (card.proposals || []).some((p) => p.action === "approve" || (p.action === "finish_on_github" && !p.payload?.error && myDraft(pr)));
   const autoHere = review && autoApproveHtml(pr, card.auto_held);
-  const held = autoHere ? autoHere
+  const held = autoHere ? (grouped ? "" : autoHere)
     : card.auto_held ? `<p class="nc-held">${AUTO_HELD_LABELS[card.auto_action] || AUTO_HELD_LABELS.approve} is on, but this one waits for you: ${esc(card.auto_held)}.</p>`
     : card.auto_wait?.until ? `<p class="nc-held">Auto-approves at ${esc(new Date(card.auto_wait.until).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" }))}, a few minutes after the push.</p>`
     : card.auto_wait?.manual ? `<p class="nc-held">Re-runs the failed jobs once the rest of the workflow run finishes.</p>`
@@ -625,7 +633,7 @@ function autoApproveHtml(pr, held) {
     : setting.on ? "On because your last review approved it." : "Off because your last review didn't approve it.";
   const note = blocked || (held && setting.on ? `Waits for you here: ${esc(held)}.` : "");
   return `<div class="sb-auto"><label title="${esc(why)}"><input type="checkbox" data-auto-approve="${esc(prKey(pr))}"${setting.on && rule ? " checked" : ""}${rule ? "" : " disabled"}>
-      Auto-approve when a re-review finds my review addressed</label>${note ? `<div class="auto-why">${note}</div>` : ""}</div>`;
+      Auto-approve when a re-review finds my review addressed (doesn't merge)</label>${note ? `<div class="auto-why">${note}</div>` : ""}</div>`;
 }
 
 // With no review card to hold it, the checkbox gets a section of its own.
