@@ -88,6 +88,21 @@ from a checkout or worktree on another port: it would share the service's `shipy
 run every pass twice. To try a change from a worktree, use `python3 tests/ui/demo_server.py
 4399`, which runs over fake data in a temporary folder.
 
+## Releasing
+
+A release is a PR that bumps `__version__` in `shipyard/__init__.py` (patch for fixes, minor
+for features). Merging it runs `.github/workflows/release.yml`, which tags `vX.Y.Z`, publishes a
+GitHub release with generated notes, and points `Formula/shipyard.rb` in
+`bradymholt/homebrew-tap` at the new tarball. That last step uses the `TAP_TOKEN` secret, a
+fine-grained token with Contents write on `homebrew-tap` only. If a step fails, re-run the
+workflow from the Actions tab; each step skips what is already done.
+
+Don't bump the version unasked. After merging a fix or feature Homebrew users would notice,
+say that `main` has unreleased changes since the last tag (`git describe --tags --abbrev=0`)
+and offer to release. A release doesn't change the maintainer's machine, which is pinned and
+linked. A change to the formula alone (dependencies, the wrapper) goes straight to the tap
+with a `revision` bump; the workflow drops `revision` at the next version.
+
 ## Design system
 
 Colors, fonts, and spacing tokens are CSS custom properties in the `:root` block at the
