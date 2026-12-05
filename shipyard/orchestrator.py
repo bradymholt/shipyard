@@ -1198,11 +1198,12 @@ class Orchestrator:
             self.save_setting(["views"], old["views"])
         self.db.set_current_view(old.get("current") or "")
 
-    def merged_history(self, view, kind, after=None):
-        """A page of a view's older merges, for Show more; kept a few minutes so other tabs
-        reuse it."""
-        page = cached(self.merged_cache, (view_key(view), kind, after or ""), MERGED_CACHE_SECONDS,
-                      lambda: self.poller.merged(view, kind, after))
+    def merged_history(self, view, kind, after=None, text=""):
+        """A page of a view's older merges, for Show more or a search; kept a few minutes so
+        other tabs reuse it."""
+        text = " ".join((text or "").split())
+        page = cached(self.merged_cache, (view_key(view), kind, after or "", text.lower()), MERGED_CACHE_SECONDS,
+                      lambda: self.poller.merged(view, kind, after, text))
         return {"ok": True, **page, "owners": dict(self.poller.owner_types)}
 
     def insights(self, view):
