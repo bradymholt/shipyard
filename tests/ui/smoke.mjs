@@ -472,6 +472,12 @@ try {
   await page.waitForSelector(".merged-divider:not(.search)");
   check(await page.locator("#search-input").waitFor({ state: "hidden", timeout: 2000 }).then(() => true, () => false),
     "Esc clears the search and collapses it to the icon, even with the box unfocused");
+  const callsBefore = mergedCalls.length;
+  await page.keyboard.press("/");
+  await page.locator("#search-input").fill("#101");
+  await page.waitForFunction((n) => window.__dashboard.state.mergedSearch.key && !window.__dashboard.state.mergedSearch.loading, callsBefore);
+  check(mergedCalls.length > callsBefore, "repeating a cleared search asks the server again");
+  await page.keyboard.press("Escape");
 
   console.log("first run");
   await page.route("**/api/setup-check", (route) => route.fulfill({ json: { ok: true, checks: [
