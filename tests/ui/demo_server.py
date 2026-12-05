@@ -29,7 +29,7 @@ from shipyard.server import Handler  # noqa: E402
 
 
 class DemoGitHub(FakeGitHub):
-    """Applies the merges and review requests the smoke test makes, since the server
+    """Applies the merges, reviews, and review requests the smoke test makes, since the server
     re-reads a PR right after an action, and answers the merged-history and timeline reads."""
 
     def __init__(self):
@@ -42,7 +42,8 @@ class DemoGitHub(FakeGitHub):
                  "diffHunk": "@@ -10,2 +10,3 @@ def tokenize(text):\n     words = text.split()\n-    return words\n+    words = [strip_accents(w) for w in words]\n+    return [w.lower() for w in words]"},
                 {"id": "PRC2", "body": "nit: unused import", "path": "search/index.py", "line": 2, "startLine": None,
                  "originalLine": 2, "outdated": False, "diffHunk": "@@ -1,1 +1,2 @@\n import re\n+import unicodedata"}]},
-            "PR_o/r_202": {"id": "PRR2", "body": "Thanks! Empty exports still crash (export.py:40).", "comments": []}}
+            "PR_o/r_202": {"id": "PRR2", "body": "Thanks! Empty exports still crash (export.py:40).", "comments": []},
+            "PR_me/tools_207": {"id": "PRR3", "body": "One question on the wording.", "comments": []}}
 
         self.talk = {"PR_o/r_104": [
             {"id": "IC1", "body": "Is this **ready** for review?<!-- tracker:abc -->", "createdAt": ago(hours=2), "url": "https://github.com/o/r/pull/104#c1",
@@ -82,6 +83,13 @@ class DemoGitHub(FakeGitHub):
                         c["body"] = variables["body"]
             return {}
         if "submitPullRequestReview" in query:
+            node = self.nodes.get(next((k for k, d in self.drafts.items() if d["id"] == variables["id"]), None))
+            if node:
+                state = {"APPROVE": "APPROVED", "REQUEST_CHANGES": "CHANGES_REQUESTED"}.get(variables["event"], "COMMENTED")
+                node["viewerLatestReview"] = {"databaseId": 14, "state": state, "submittedAt": ago(minutes=0),
+                                              "commit": {"oid": node["headRefOid"]}, "onBehalfOf": {"nodes": []}}
+                node["reviewRequests"]["nodes"] = [r for r in node["reviewRequests"]["nodes"]
+                                                   if r["requestedReviewer"].get("login") != "me"]
             self.drafts = {k: d for k, d in self.drafts.items() if d["id"] != variables["id"]}
             return {}
         if "deletePullRequestReviewComment" in query:
@@ -218,6 +226,8 @@ def main():
     gh.put(pr_node(205, author="ed", head="h205", branch="ed/asked", requested_at={"me": ago(days=2)},
                    my_review={"databaseId": 13, "state": "COMMENTED", "submittedAt": ago(days=1),
                               "commit": {"oid": "h205"}, "onBehalfOf": {"nodes": []}}), "reviewed-by:@me")
+    gh.put(pr_node(207, author="gus", head="h207", repo="me/tools", branch="gus/arabic-comma", updated=ago(hours=8)),
+           "user:@me -author:@me")
     gh.merged["author:@me"] = [pr_node(99, head="h99", branch="me/old-feature", state="MERGED", merged_at=ago(hours=20))]
     gh.merged["reviewed-by:@me"] = [
         pr_node(97, author="cy", head="h97", state="MERGED", merged_at=ago(hours=5),

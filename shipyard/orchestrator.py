@@ -1474,7 +1474,7 @@ class Orchestrator:
                 "activity": self.db.activity(key),
                 "autoApprove": auto if auto and (auto["by"] != "default" or snap.get("my_review")) else None,
                 "pr": snap.get("page"),
-                "lists": self.poller.lists.get(snap["id"]) or self.lists_from_snapshot(snap),
+                "lists": list(dict.fromkeys((self.poller.lists.get(snap["id"]) or []) + self.lists_from_snapshot(snap))),
             }
         adapter = self.adapter
         return {

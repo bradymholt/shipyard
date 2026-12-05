@@ -159,6 +159,11 @@ export function markReviewed(pr, reviewState) {
       .filter((n) => n.requestedReviewer?.login !== state.viewer) };
     copy.viewerLatestReview = review;
   }
+  const cp = serverPr(pr);
+  if (cp) {
+    cp.ownerReview = false;
+    cp.steps = (cp.steps || []).filter((s) => s.kind !== "review" && s.kind !== "re_review");
+  }
 }
 
 // Likewise for a merge, so the card drops to Recently merged without waiting for a sync.

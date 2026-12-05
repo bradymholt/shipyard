@@ -837,6 +837,13 @@ class Reviews(OrchestratorCase):
                     "user:@me -author:@me", "reviewed-by:@me")
         self.assertFalse(self.poll()["me/lib#6"]["ownerReview"])
 
+    def test_a_review_on_your_own_repo_moves_before_search_catches_up(self):
+        self.gh.put(pr_node(number=6, author="stranger", repo="me/lib"), "user:@me -author:@me")
+        self.poll()
+        self.comp.do_action("me/lib#6", "submit_review", {"event": "COMMENT", "body": "One question."})
+        pr = self.comp.page_state()["prs"]["me/lib#6"]
+        self.assertEqual((pr["lists"], pr["ownerReview"], pr["steps"]), (["owned", "reviewed"], False, []))
+
     def test_pre_review_refuses_your_own_pr(self):
         self.gh.put(pr_node(), "author:@me")
         self.poll()
