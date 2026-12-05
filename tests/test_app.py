@@ -4,7 +4,7 @@ import threading
 import unittest
 from pathlib import Path
 
-from shipyard.app import bind, db_path, is_shipyard
+from shipyard.app import bind, data_dir, db_path, is_shipyard
 from test_server import ServerCase
 
 
@@ -62,6 +62,11 @@ if __name__ == "__main__":
 
 
 class DbPath(unittest.TestCase):
+    def test_data_dir_per_platform(self):
+        self.assertEqual(data_dir("darwin", {}, "/h"), Path("/h/Library/Application Support/shipyard"))
+        self.assertEqual(data_dir("linux", {}, "/h"), Path("/h/.local/share/shipyard"))
+        self.assertEqual(data_dir("linux", {"XDG_DATA_HOME": "/x"}, "/h"), Path("/x/shipyard"))
+
     def test_creates_data_dir_and_moves_old_db_once(self):
         with tempfile.TemporaryDirectory() as tmp:
             old, data = Path(tmp) / "code", Path(tmp) / "support" / "shipyard"

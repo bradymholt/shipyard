@@ -59,9 +59,10 @@ how the page shows it. A save splices one value into the file's own JSON at that
 reset deletes it), validates the result, and writes the raw form back, never the validated
 config, so the file holds only what you changed. It refuses when the value changed since the
 page loaded. A new setting goes in `validate_config` and, to show it on the page, `FIELDS`. Machine
-state (PRs, cards, pins, the token, which view is showing) lives in `~/Library/Application Support/shipyard/shipyard.db` (moved there from the
-code folder on first run); display
-preferences (tab, sort, collapsed lanes) stay in the browser's local storage.
+state (PRs, cards, pins, the token, which view is showing) lives in `shipyard.db` under
+`~/Library/Application Support/shipyard/` on macOS or `$XDG_DATA_HOME/shipyard/`
+(`~/.local/share/shipyard/`) elsewhere, moved there from the code folder on first run;
+display preferences (tab, sort, collapsed lanes) stay in the browser's local storage.
 
 ## Running it
 

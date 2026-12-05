@@ -4,6 +4,7 @@ import functools
 import shutil
 import sys
 import http.client
+import os
 from pathlib import Path
 
 from . import __version__
@@ -15,7 +16,16 @@ from .worktrees import normalize_roots, warn_unavailable_roots
 
 DEFAULT_PORT = 4321
 DB_FILE = "shipyard.db"
-DATA_DIR = Path.home() / "Library" / "Application Support" / "shipyard"
+
+
+def data_dir(platform=sys.platform, env=os.environ, home=None):
+    home = Path(home or Path.home())
+    if platform == "darwin":
+        return home / "Library" / "Application Support" / "shipyard"
+    return Path(env.get("XDG_DATA_HOME") or home / ".local" / "share") / "shipyard"
+
+
+DATA_DIR = data_dir()
 
 
 def db_path(data_dir=DATA_DIR, old_dir=REPO_DIR):
