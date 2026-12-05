@@ -248,6 +248,8 @@ With Homebrew, `brew services start shipyard` starts the server at login and res
 
 There is no build step or dependency installation. Run `python3 shipyard.py ~/dev` and reload the page after editing `index.html`, `app.css`, or `js/`. Issues and pull requests are welcome.
 
+To have the Homebrew service run your checkout instead of the release, run `script/link-brew`. It pins the formula, so `brew upgrade` leaves it alone, and replaces its code folder with a link to the checkout. Page edits then show on reload; after changing `shipyard.py` or `shipyard/`, run `brew services restart shipyard`. To undo it, run `brew unpin shipyard` and `brew reinstall shipyard`.
+
 ```bash
 python3 -m unittest discover tests     # server: events, rules, passes, actions, git, HTTP
 node tests/ui/smoke.mjs                # browser: Next rows and sidebar against fake data (needs Playwright)
