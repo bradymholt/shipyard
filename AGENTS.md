@@ -88,6 +88,17 @@ from a checkout or worktree on another port: it would share the service's `shipy
 run every pass twice. To try a change from a worktree, use `python3 tests/ui/demo_server.py
 4399`, which runs over fake data in a temporary folder.
 
+To check the setup when something seems off:
+
+```bash
+ls -l "$(brew --prefix shipyard)/libexec"   # a link to this checkout
+brew list --pinned                          # includes shipyard
+brew services info shipyard                 # Running: true
+tail "$(brew --prefix)/var/log/shipyard.err.log"
+```
+
+If any of these is wrong, `script/link-brew` fixes it.
+
 ## Releasing
 
 A release is a PR that bumps `__version__` in `shipyard/__init__.py` (patch for fixes, minor
