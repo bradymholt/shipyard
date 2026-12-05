@@ -45,6 +45,13 @@ When something happens to a PR (CI fails, your review is requested, a reviewer p
 ## Quick start
 
 ```bash
+brew install bradymholt/tap/shipyard
+brew services start shipyard
+```
+
+That runs the server now and at login. To run it from a checkout instead:
+
+```bash
 git clone https://github.com/bradymholt/shipyard.git
 cd shipyard
 python3 shipyard.py ~/dev
@@ -84,10 +91,10 @@ Discovery is read-only. Actions you choose can fetch, create, or switch local br
 
 ### Configuration
 
-Settings live in `~/.shipyard.config.json` when that file exists, otherwise in `shipyard.config.json` next to `shipyard.py`; a symlink works too, so the file can live in a dotfiles repo. The settings page (⚙, at `#settings`) edits the same file: it shows each setting's default, marks the ones the file changes, and has a Reset that takes a setting back out. The server picks up a hand edit within a minute (`roots` needs a restart). Start from the example:
+Settings live in `~/.shipyard.config.json`; a checkout that already has `shipyard.config.json` next to `shipyard.py` and no home file keeps using that one. A symlink works too, so the file can live in a dotfiles repo. The settings page (⚙, at `#settings`) edits the same file: it shows each setting's default, marks the ones the file changes, and has a Reset that takes a setting back out. The server picks up a hand edit within a minute (`roots` needs a restart). Start from the example:
 
 ```bash
-cp shipyard.config.example.json ~/.shipyard.config.json   # or shipyard.config.json here
+cp shipyard.config.example.json ~/.shipyard.config.json
 ```
 
 ```json
@@ -231,10 +238,14 @@ Every automatic action keeps these rules:
 
 **Auto-approve per PR.** `approve_rereview` is the master switch for an Auto-approve checkbox in the sidebar of each PR you review. The pre-review sets it: on when what it asks for is small and checkable from the diff, whatever the verdict, so a Request changes review can be approved once the push addresses it. With no pre-review, it starts on only when your last review was an approval (one dismissed by a new push still counts). Your own click wins over the pre-review. The re-review pass diffs from your last reviewed commit and lowers its confidence when anything goes beyond your threads. Apart from that checkbox, settings change only in the file or on the settings page, never from a card.
 
+Shipyard keeps its state (PRs, cards, pins) in `~/Library/Application Support/shipyard/shipyard.db`. An older `shipyard.db` in the code folder moves there on the first run. `shipyard --version` prints the version.
+
 ### Run at login (macOS)
 
+With Homebrew, `brew services start shipyard` does this. From a checkout, use `shipyard-launchd.py`.
+
 <details>
-<summary>Keep the server always running with a <code>launchd</code> agent</summary>
+<summary>Keep a checkout's server always running with a <code>launchd</code> agent</summary>
 
 `shipyard-launchd.py` runs the server as a `launchd` user agent, so it starts at login and comes back if it exits.
 

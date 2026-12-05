@@ -1,9 +1,12 @@
 import argparse
 import errno
 import functools
+import shutil
 import sys
 import http.client
+from pathlib import Path
 
+from . import __version__
 from .orchestrator import Orchestrator
 from .config import CONFIG_FILE, REPO_DIR, load_config
 from .github import GitHub
@@ -12,6 +15,19 @@ from .worktrees import normalize_roots, warn_unavailable_roots
 
 DEFAULT_PORT = 4321
 DB_FILE = "shipyard.db"
+DATA_DIR = Path.home() / "Library" / "Application Support" / "shipyard"
+
+
+def db_path(data_dir=DATA_DIR, old_dir=REPO_DIR):
+    """The database in the data folder, moved there from the code folder the first time."""
+    data_dir.mkdir(parents=True, exist_ok=True)
+    path = data_dir / DB_FILE
+    if (old_dir / DB_FILE).exists() and not path.exists():
+        for suffix in ("-journal", "-wal", "-shm", ""):
+            if (old_dir / (DB_FILE + suffix)).exists():
+                shutil.move(old_dir / (DB_FILE + suffix), data_dir / (DB_FILE + suffix))
+        print(f"Moved {DB_FILE} to {data_dir}")
+    return path
 
 
 def parse_args(argv):
@@ -30,6 +46,7 @@ def parse_args(argv):
                         help=f"folder containing Git clones (overrides {CONFIG_FILE})")
     parser.add_argument("-p", "--port", type=port_number, default=DEFAULT_PORT,
                         help=f"localhost port (default: {DEFAULT_PORT})")
+    parser.add_argument("--version", action="version", version=f"Shipyard {__version__}")
     args = parser.parse_args(argv)
     return args.port, args.roots
 
@@ -65,7 +82,8 @@ def main(argv=None):
     config = load_config()
     # Folders on the command line hold for the run; otherwise the "roots" setting applies,
     # and Shipyard runs without any: the board needs only GitHub.
-    Handler.orchestrator = Orchestrator(config, normalize_roots(cli_roots), REPO_DIR / DB_FILE, github=GitHub(),
+    database = db_path()
+    Handler.orchestrator = Orchestrator(config, normalize_roots(cli_roots), database, github=GitHub(),
                                         first_run_hold=True)
     roots = Handler.orchestrator.roots
     warn_unavailable_roots(roots)
@@ -79,7 +97,7 @@ def main(argv=None):
     agent = config["agent"]
     if agent:
         print(f"Resumes sessions in: {agent['name']} via {agent['mode']}")
-    print("Watching your PRs on GitHub (token from `gh auth token`); state in " + DB_FILE)
+    print("Watching your PRs on GitHub (token from `gh auth token`); state in " + str(database))
     Handler.orchestrator.start()
     print("Press Ctrl+C to stop.")
     try:

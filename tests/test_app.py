@@ -1,8 +1,10 @@
 import http.server
+import tempfile
 import threading
 import unittest
+from pathlib import Path
 
-from shipyard.app import bind, is_shipyard
+from shipyard.app import bind, db_path, is_shipyard
 from test_server import ServerCase
 
 
@@ -57,3 +59,17 @@ class RecognizesItself(ServerCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class DbPath(unittest.TestCase):
+    def test_creates_data_dir_and_moves_old_db_once(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            old, data = Path(tmp) / "code", Path(tmp) / "support" / "shipyard"
+            old.mkdir()
+            self.assertEqual(db_path(data, old), data / "shipyard.db")
+            self.assertTrue(data.is_dir())
+            (old / "shipyard.db").write_text("old")
+            self.assertEqual(db_path(data, old).read_text(), "old")
+            self.assertFalse((old / "shipyard.db").exists())
+            (old / "shipyard.db").write_text("stale")
+            self.assertEqual(db_path(data, old).read_text(), "old")

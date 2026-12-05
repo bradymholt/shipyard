@@ -1,4 +1,4 @@
-"""The server's memory, in one SQLite file next to shipyard.config.json: the last
+"""The server's memory, in one SQLite file under ~/Library/Application Support/shipyard: the last
 snapshot of each PR, events already handled, pins, snoozes, cards, passes, activity,
 how often each action ran automatically on each PR, whether each may be approved
 on a re-review, the page's session token, and which view is showing."""

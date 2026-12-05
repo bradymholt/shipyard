@@ -33,8 +33,8 @@ Claude Code, Codex, and other agents all read this file. Never create a separate
   agent directly, and nothing posts under the user's name without the page showing the
   text first.
   Binds to localhost; discovery is read-only.
-- **`~/.shipyard.config.json`**, or **`shipyard.config.json`** in the repo when that doesn't
-  exist — server config (scan roots, app launcher, coding agent, `rules`, and the `auto`
+- **`~/.shipyard.config.json`**, or **`shipyard.config.json`** in the repo when only that
+  one exists — server config (scan roots, app launcher, coding agent, `rules`, and the `auto`
   trust flags). Copy from `shipyard.config.example.json`; every setting is validated in
   `shipyard/config.py`. Saves write through a symlink to its target.
 - **`tests/`** — `python3 -m unittest discover tests` for the server; `node
@@ -59,17 +59,23 @@ how the page shows it. A save splices one value into the file's own JSON at that
 reset deletes it), validates the result, and writes the raw form back, never the validated
 config, so the file holds only what you changed. It refuses when the value changed since the
 page loaded. A new setting goes in `validate_config` and, to show it on the page, `FIELDS`. Machine
-state (PRs, cards, pins, the token, which view is showing) lives in `shipyard.db`; display
+state (PRs, cards, pins, the token, which view is showing) lives in `~/Library/Application Support/shipyard/shipyard.db` (moved there from the
+code folder on first run); display
 preferences (tab, sort, collapsed lanes) stay in the browser's local storage.
 
 ## Running it
 
 ```bash
-python3 shipyard.py ~/dev     # serve + match PRs to clones under ~/dev
+python3 shipyard.py ~/dev     # from a checkout: serve + match PRs to clones under ~/dev
 open http://localhost:4321
 ```
 
-There is nothing to build or install.
+There is nothing to build or install. Users install with Homebrew (`brew install
+bradymholt/tap/shipyard`, then `brew services start shipyard`), which puts the code in a
+folder that each upgrade replaces: keep nothing the server writes in the code folder, and
+don't assume a Git checkout or a working directory. The version is `__version__` in
+`shipyard/__init__.py` (`shipyard.py --version`). `shipyard-launchd.py` stays the way to
+run a checkout at login.
 
 ## Design system
 
