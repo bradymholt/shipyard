@@ -379,9 +379,10 @@ dialog#welcome-dialog::backdrop { background: var(--scrim); }
 .search-banner svg { flex: none; fill: var(--teal); }
 .search-banner strong { font-weight: 600; }
 #search-banner-clear {
-  margin-left: auto; padding: 0.125rem 0.5rem; border: 0; border-radius: 0.375rem;
-  background: none; color: var(--teal); font: 600 0.75rem var(--sans);
+  display: inline-flex; margin-left: auto; padding: 0.125rem; border: 0; border-radius: 0.375rem; background: none;
 }
+#search-banner-clear svg { fill: var(--fg-muted); }
+#search-banner-clear:hover svg { fill: var(--fg); }
 #search-banner-clear:hover { background: color-mix(in srgb, var(--teal) 12%, transparent); }
 .search:not(.hidden) + #sort-select { margin-left: 0; }
 .search button {
