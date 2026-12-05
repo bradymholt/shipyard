@@ -1,0 +1,27 @@
+#!/bin/bash
+# Make the Homebrew-installed Shipyard service run this repo's main checkout.
+# Safe to re-run: it changes only what is not already set up.
+set -euo pipefail
+
+repo="$(cd "$(dirname "$(git -C "$(dirname "$0")" rev-parse --path-format=absolute --git-common-dir)")" && pwd -P)"
+
+if ! brew list --formula shipyard >/dev/null 2>&1; then
+  brew install bradymholt/tap/shipyard
+fi
+
+# brew upgrade (including brew autoupdate) would replace the link with the release.
+if ! brew list --pinned | grep -qx shipyard; then
+  brew pin shipyard
+  echo "Pinned shipyard"
+fi
+
+libexec="$(brew --prefix shipyard)/libexec"
+if [ "$(readlink "$libexec" || true)" != "$repo" ]; then
+  rm -rf "$libexec"
+  ln -s "$repo" "$libexec"
+  echo "Linked $libexec -> $repo"
+  brew services restart shipyard
+else
+  echo "Already linked to $repo"
+  brew services info shipyard --json | grep -q '"running": *true' || brew services start shipyard
+fi

@@ -71,6 +71,49 @@ folder that each upgrade replaces: keep nothing the server writes in the code fo
 don't assume a Git checkout or a working directory. The version is `__version__` in
 `shipyard/__init__.py` (`shipyard.py --version`).
 
+### The maintainer's machine
+
+Homebrew runs Shipyard and this checkout supplies its code. The maintainer's dotfiles
+Brewfile installs `bradymholt/tap/shipyard` and starts its service (starts at login, restarts
+if it exits, logs to `$(brew --prefix)/var/log/shipyard.{out,err}.log`). `script/link-brew`
+pins the formula, so `brew upgrade` and `brew autoupdate` leave it alone, and replaces its
+`libexec` with a link to the main checkout, so the service runs this repo's `main`. If
+`$(brew --prefix shipyard)/libexec` is not a link to this checkout (a new machine, or after
+`brew reinstall`), run `script/link-brew`. It is safe to re-run, and finds the main checkout
+from a worktree too.
+
+Page edits (`index.html`, `app.css`, `js/`) show on reload; server code (`shipyard.py`,
+`shipyard/`) runs after `brew services restart shipyard`. Don't start a second real server
+from a checkout or worktree on another port: it would share the service's `shipyard.db` and
+run every pass twice. To try a change from a worktree, use `python3 tests/ui/demo_server.py
+4399`, which runs over fake data in a temporary folder.
+
+To check the setup when something seems off:
+
+```bash
+ls -l "$(brew --prefix shipyard)/libexec"   # a link to this checkout
+brew list --pinned                          # includes shipyard
+brew services info shipyard                 # Running: true
+tail "$(brew --prefix)/var/log/shipyard.err.log"
+```
+
+If any of these is wrong, `script/link-brew` fixes it.
+
+## Releasing
+
+A release is a PR that bumps `__version__` in `shipyard/__init__.py` (patch for fixes, minor
+for features). Merging it runs `.github/workflows/release.yml`, which tags `vX.Y.Z`, publishes a
+GitHub release with generated notes, and points `Formula/shipyard.rb` in
+`bradymholt/homebrew-tap` at the new tarball. That last step uses the `TAP_TOKEN` secret, a
+fine-grained token with Contents write on `homebrew-tap` only. If a step fails, re-run the
+workflow from the Actions tab; each step skips what is already done.
+
+Don't bump the version unasked. After merging a fix or feature Homebrew users would notice,
+say that `main` has unreleased changes since the last tag (`git describe --tags --abbrev=0`)
+and offer to release. A release doesn't change the maintainer's machine, which is pinned and
+linked. A change to the formula alone (dependencies, the wrapper) goes straight to the tap
+with a `revision` bump; the workflow drops `revision` at the next version.
+
 ## Design system
 
 Colors, fonts, and spacing tokens are CSS custom properties in the `:root` block at the
@@ -93,6 +136,8 @@ done; while a new check is failing, debug it with a short script that runs just 
 the full suite. Keep
 unrelated work out of the commit, and stop rather than merge when something looks wrong.
 
-The server serves the page from the main checkout, so a merge reaches it only
-after that checkout pulls. Finish with `git pull --ff-only` there; open tabs reload themselves on the next push once nothing typed would be lost. A pull that changes `shipyard.py` or
-`shipyard/` reaches the server only after it restarts.
+The maintainer's Homebrew service runs the main checkout (see "The maintainer's machine"),
+so a merge reaches it only after that checkout pulls.
+Finish with `git pull --ff-only` there; open tabs reload themselves on the next push once nothing
+typed would be lost. When the pull changes `shipyard.py` or `shipyard/`, run `brew services
+restart shipyard`.
