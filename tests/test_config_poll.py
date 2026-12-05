@@ -5,7 +5,9 @@ import unittest
 
 from pathlib import Path
 
-from shipyard.config import REPO_DIR, find_config_path, validate_auto, validate_config, validate_rules, write_raw
+from unittest import mock
+
+from shipyard.config import find_config_path, validate_auto, validate_config, validate_rules, write_raw
 from shipyard import passes, settings
 from shipyard.poll import Poller, signature, snapshot
 
@@ -84,10 +86,14 @@ class Config(unittest.TestCase):
 
 class ConfigPath(unittest.TestCase):
     def test_home_config_wins_over_repo_fallback(self):
-        with tempfile.TemporaryDirectory() as home:
-            self.assertEqual(find_config_path(home), REPO_DIR / "shipyard.config.json")
-            (Path(home) / ".shipyard.config.json").write_text("{}")
-            self.assertEqual(find_config_path(home), Path(home) / ".shipyard.config.json")
+        with tempfile.TemporaryDirectory() as home, tempfile.TemporaryDirectory() as repo, \
+                mock.patch("shipyard.config.REPO_DIR", Path(repo)):
+            home_path, repo_path = Path(home) / ".shipyard.config.json", Path(repo) / "shipyard.config.json"
+            self.assertEqual(find_config_path(home), home_path)
+            repo_path.write_text("{}")
+            self.assertEqual(find_config_path(home), repo_path)
+            home_path.write_text("{}")
+            self.assertEqual(find_config_path(home), home_path)
 
     def test_save_through_symlink_keeps_it(self):
         with tempfile.TemporaryDirectory() as tmp:

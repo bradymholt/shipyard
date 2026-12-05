@@ -40,9 +40,10 @@ CONFIG_FILE = "shipyard.config.json"
 
 
 def find_config_path(home=None):
-    """~/.shipyard.config.json when it exists, else shipyard.config.json in the repo."""
+    """~/.shipyard.config.json, unless only shipyard.config.json in the repo exists."""
     home_path = Path(home or Path.home()) / f".{CONFIG_FILE}"
-    return home_path if home_path.exists() else REPO_DIR / CONFIG_FILE
+    repo_path = REPO_DIR / CONFIG_FILE
+    return repo_path if repo_path.exists() and not home_path.exists() else home_path
 
 
 CONFIG_PATH = find_config_path()
