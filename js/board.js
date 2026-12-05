@@ -473,6 +473,7 @@ function renderBoard() {
   document.title = attention ? `Shipyard (${attention})` : "Shipyard";
   $("#sort-select").classList.toggle("hidden", state.filter === "insights");
   $("#search").classList.toggle("hidden", state.filter === "insights");
+  $("#search").classList.toggle("filtering", isSearching());
   if (state.filter === "insights") {
     $("#list-title").innerHTML = `Insights · ${targetLinkHtml()}`;
     listBody.innerHTML = state.targetedLoaded ? insightsHtml(render)
@@ -485,7 +486,8 @@ function renderBoard() {
   sizeSortSelect();  // a native select sizes to its widest option; shrink to the selected one so the caret hugs the text
 
   const parents = stackParents(dataset);
-  const matches = dataset.filter(reviewBoard ? reviewItem : matchesFilter).filter(matchesSearch);
+  const onBoard = dataset.filter(reviewBoard ? reviewItem : matchesFilter);
+  const matches = onBoard.filter(matchesSearch);
   const count = matches.length;
   const laneItems = reviewBoard ? [[], []] : [[], [], []];
   for (const pr of matches) laneItems[reviewBoard ? reviewLaneOf(pr) : laneOf(pr)].push(pr);
@@ -572,8 +574,10 @@ function renderBoard() {
     return;
   }
   const needs = reviewBoard ? reviewCount : mineCount;
-  const titleLabel = `${count} ${reviewBoard ? "review" : "open pull request"}${count === 1 ? "" : "s"}`
-    + (isSearching() ? ` match${count === 1 ? "es" : ""}` : needs ? `, ${needs} need${needs === 1 ? "s" : ""} you` : "");
+  const noun = (n) => `${reviewBoard ? "review" : "open pull request"}${n === 1 ? "" : "s"}`;
+  const titleLabel = isSearching()
+    ? `${count} of ${onBoard.length} ${noun(onBoard.length)} match${onBoard.length === 1 ? "es" : ""}`
+    : `${count} ${noun(count)}` + (needs ? `, ${needs} need${needs === 1 ? "s" : ""} you` : "");
   $("#list-title").innerHTML = `${titleLabel} · ${targetLink}`;
   const focused = document.activeElement?.matches?.(".card[data-key]") ? document.activeElement.dataset.key : null;
   listBody.innerHTML = html || `<div class="empty">${EMPTY_ICON}<span>No pull requests match.</span></div>`;
