@@ -688,6 +688,7 @@ function setSearch(text) {
   search.classList.toggle("has-text", !!searchInput.value);
   if (text === state.search) return;
   state.search = text;
+  if (!text) state.mergedSearch.key = "";
   render();
 }
 
