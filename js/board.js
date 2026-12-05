@@ -474,6 +474,8 @@ function renderBoard() {
   $("#sort-select").classList.toggle("hidden", state.filter === "insights");
   $("#search").classList.toggle("hidden", state.filter === "insights");
   $("#search").classList.toggle("filtering", isSearching());
+  $("#search-banner").classList.toggle("hidden", !isSearching() || state.filter === "insights");
+  $("#search-banner-text").innerHTML = isSearching() ? `Filtered to pull requests matching <strong>“${esc(state.search)}”</strong>` : "";
   if (state.filter === "insights") {
     $("#list-title").innerHTML = `Insights · ${targetLinkHtml()}`;
     listBody.innerHTML = state.targetedLoaded ? insightsHtml(render)
@@ -718,6 +720,7 @@ searchInput.addEventListener("blur", () => { if (!searchInput.value) search.clas
 // mousedown, not click: the input would blur and collapse the box before the click landed.
 $("#search-toggle").addEventListener("mousedown", (e) => { e.preventDefault(); openSearch(); });
 $("#search-toggle").addEventListener("click", openSearch);
+$("#search-banner-clear").addEventListener("click", closeSearch);
 $("#search-clear").addEventListener("mousedown", (e) => {
   e.preventDefault();
   searchInput.value = "";
