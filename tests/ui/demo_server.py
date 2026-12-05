@@ -75,6 +75,8 @@ class DemoGitHub(FakeGitHub):
             return {"search": {"pageInfo": {"hasNextPage": False, "endCursor": None}, "nodes": rows}}
         if "is:merged" in q:
             nodes = self.merged["reviewed-by:@me" if "reviewed-by:@me" in q else "author:@me"]
+            words = [w.lower() for w in q.split() if ":" not in w]
+            nodes = [n for n in nodes if all(w in n["title"].lower() for w in words)]
             return {"search": {"pageInfo": {"hasNextPage": False, "endCursor": None}, "nodes": copy.deepcopy(nodes)}}
         if "updatePullRequestReviewComment" in query:
             for d in self.drafts.values():

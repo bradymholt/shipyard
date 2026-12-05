@@ -93,9 +93,10 @@ export const MERGED_SEARCHES = {
   review: { cursorKey: "reviewedMergedCursor" },
 };
 
-export async function fetchMergedPage(kind, after) {
+export async function fetchMergedPage(kind, after, text = "") {
   const params = new URLSearchParams({ view: getCurrentRepo(), kind });
   if (after) params.set("after", after);
+  if (text) params.set("q", text);
   const data = await apiGet(`api/merged?${params}`);
   Object.assign(state.ownerTypes, data.owners);
   return data;

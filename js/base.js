@@ -44,6 +44,8 @@ export const state = {
   refreshing: false,       // asked the server to poll and waiting for it
   mergedExtra: 0,           // merged cards revealed past the first few
   mergedLoading: false,
+  // A search of merged history: its results, for the kind, view, and text in `key`, and the cursor past them.
+  mergedSearch: { text: "", key: "", prs: [], after: null, loading: false, error: "" },
 };
 
 // On a phone the lanes stack, so each can be collapsed to keep the next one in reach.

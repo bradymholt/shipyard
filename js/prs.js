@@ -33,9 +33,9 @@ export function reviewItem(pr) {
   return !!reviewed && viewerGaveVerdict(reviewed);
 }
 
-export const reviewedMergedItems = () => state.reviewedMerged.filter((pr) =>
-  pr.author?.login !== state.viewer && viewerGaveVerdict(pr)
-);
+export const isReviewedMerge = (pr) => pr.author?.login !== state.viewer && viewerGaveVerdict(pr);
+
+export const reviewedMergedItems = () => state.reviewedMerged.filter(isReviewedMerge);
 
 // Repos with a "dismiss stale reviews" ruleset void the review on a push; without one
 // the review still stands, so new commits alone don't put the PR back on the reviewer.
@@ -202,7 +202,7 @@ export const needsYou = (pr) => {
   return !!chip && chip.tone !== "muted" && !chip.optional && !serverPr(pr)?.running;
 };
 
-const allPrs = () => [...state.prs, ...state.reviewedPrs, ...state.merged, ...state.reviewedMerged];
+const allPrs = () => [...state.prs, ...state.reviewedPrs, ...state.merged, ...state.reviewedMerged, ...state.mergedSearch.prs];
 
 export const findPr = (key) => allPrs().find((pr) => prKey(pr) === key);
 
