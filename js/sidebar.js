@@ -795,22 +795,23 @@ $("#sidebar").addEventListener("click", async (e) => {
     const card = (cards || []).find((c) => String(c.id) === (btn.dataset.card || btn.dataset.doneCard));
     const reviewState = REVIEW_STATES[action === "submit_review" || action === "submit_draft_review" ? payload.event : action];
     // GitHub's data catches up in a second or two; show the result now.
-    const show = () => {
-      if (!pr) return;
+    const before = cp && { cards: cp.cards, steps: cp.steps, ownerReview: cp.ownerReview };
+    if (pr) {
       if (action === "rerequest_review") markRequested(pr, payload.reviewers || card?.payload?.reviewers);
       if (reviewState) markReviewed(pr, reviewState);
       if (action === "mark_ready") pr.isDraft = false;
       if (action === "merge") markMerged(pr);
       if (action === "enable_auto_merge") pr.autoMergeRequest = { enabledAt: new Date().toISOString() };
-      if (card) cp.cards = cards.filter((c) => c !== card);
-    };
+      if (action === "approve_workflows" && cp) cp.steps = (cp.steps || []).filter((s) => s.kind !== "approve_workflows");
+    }
+    const dropCard = () => { if (card) cp.cards = cards.filter((c) => c !== card); };
     const finishing = FINISHING[action] && key;
     if (finishing) {
       if (inFlight.has(key)) return;
       inFlight.add(key);
-      show();
+      dropCard();
       closeSidebar();
-    }
+    } else render();
     const title = finishing ? `Couldn't ${FINISHING[action]} on ${key}` : undefined;
     const reopen = finishing ? { label: "Reopen", run: () => openSidebar(key) } : null;
     return busy(finishing ? null : btn, async () => {
@@ -820,17 +821,15 @@ $("#sidebar").addEventListener("click", async (e) => {
           ? await apiCall(`api/pr-action?key=${encodeURIComponent(key)}&action=${encodeURIComponent(action)}${btn.dataset.doneCard ? `&card=${encodeURIComponent(btn.dataset.doneCard)}` : ""}`, { payload })
           : await apiCall(`api/card-action?card=${btn.dataset.card}&index=${btn.dataset.index}`, { payload });
       } catch (err) {
-        if (finishing) {
-          if (cp) cp.cards = cards;
-          applyServerPrs();
-          render();
-        }
+        if (cp) Object.assign(cp, before);
+        applyServerPrs();
+        render();
         throw err;
       }
       if (data?.queued) return;
       if (data?.warning) showError(data.warning, "Not merged");
       if (field) drafts.delete(field);
-      if (!finishing) show();
+      if (!finishing) dropCard();
       if (data?.merged === "merged" && pr) markMerged(pr);
       if (data?.merged === "auto_merge" && pr) pr.autoMergeRequest = { enabledAt: new Date().toISOString() };
       if (btn.dataset.replyTo) noteReply(key, btn.dataset.replyTo, payload.body);

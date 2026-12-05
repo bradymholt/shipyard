@@ -403,6 +403,26 @@ try {
   await sb.locator('[data-pr-action="submit_draft_review"]').click();
   await page.waitForFunction(() => !document.body.classList.contains("sidebar-open"), null, { timeout: 5000 }).catch(() => {});
   check(!(await page.evaluate(() => document.body.classList.contains("sidebar-open"))), "Submit review sends the re-review and closes the sidebar");
+  await page.locator("#repo-select").selectOption("");
+  await page.locator('.card[data-key="me/tools#207"] .card-meta').click();
+  await sb.locator('button:has-text("Run pre-review")').click();
+  await page.waitForSelector('#sidebar [data-pr-action="submit_draft_review"]', { timeout: 20000 }).catch(() => {});
+  await sb.locator('select[data-field="ds-PRR3-event"]').selectOption("COMMENT");
+  let ownedAnswer;
+  const ownedGate = new Promise((resolve) => { ownedAnswer = resolve; });
+  await page.route("**/api/pr-action?*", async (route) => { await ownedGate; await route.continue(); });
+  await sb.locator('[data-pr-action="submit_draft_review"]').click();
+  check((await laneOf("me/tools#207")).startsWith("Review submitted")
+    && !(await page.locator('.card[data-key="me/tools#207"] .next-row').count()),
+    "a review on your own repo moves to Review submitted, with no Review step, before GitHub answers");
+  const ownedDone = page.waitForResponse((r) => r.url().includes("action=submit_draft_review"));
+  ownedAnswer();
+  await ownedDone;
+  await page.unroute("**/api/pr-action?*");
+  await page.waitForTimeout(300);
+  check((await laneOf("me/tools#207")).startsWith("Review submitted"), "it stays there before search lists it as reviewed");
+  await page.locator("#repo-select").selectOption("o/r");
+  await page.waitForFunction(() => document.querySelector("#list-title").textContent.includes("o/r"));
   await page.keyboard.press("Escape");
   check(!(await sb.isVisible()), "Esc closes the sidebar");
   await page.locator('.card[data-key="o/r#205"] .card-meta').click();
