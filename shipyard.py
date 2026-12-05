@@ -14,7 +14,8 @@ Run it from anywhere and open the printed URL:
 Binds to localhost only. Discovery is read-only; branch actions and card buttons you
 choose can change local Git state or act on GitHub. The code lives in the shipyard/
 package; see shipyard/config.py for every setting in
-~/.shipyard.config.json. State lives in ~/Library/Application Support/shipyard/.
+~/.shipyard.config.json. State lives in ~/Library/Application Support/shipyard/
+on macOS and $XDG_DATA_HOME/shipyard/ (~/.local/share/shipyard/) elsewhere.
 """
 from shipyard.app import main
 
