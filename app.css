@@ -382,11 +382,11 @@ dialog#welcome-dialog::backdrop { background: var(--scrim); }
 .search.open .search-toggle { cursor: text; }
 .search.open .search-toggle:hover { background: none; }
 .search input, .search input:focus {
-  width: 0; padding: 0; border: 0; background: none; box-shadow: none;
+  width: 0; height: 100%; padding: 0; border: 0; background: none; box-shadow: none;
   color: var(--fg); font: 500 0.75rem var(--sans); visibility: hidden;
   transition: width .18s ease, visibility 0s .18s;
 }
-.search.open input { width: 13rem; visibility: visible; transition: width .18s ease; }
+.search.open input { width: 13rem; padding: 0 0.125rem; visibility: visible; transition: width .18s ease; }
 .search input::placeholder { color: var(--fg-muted); }
 .search .search-clear { display: none; }
 .search.open.has-text .search-clear { display: inline-flex; }
