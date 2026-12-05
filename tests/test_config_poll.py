@@ -175,6 +175,8 @@ class MergedHistory(unittest.TestCase):
         poller.merged("acme", "mine", "c1")
         poller.merged("", "mine")
         self.assertEqual(calls[-1]["q"], "is:pr archived:false is:merged author:@me sort:updated-desc")
+        poller.merged("", "mine", text="  login   fix ")
+        self.assertEqual(calls[-1]["q"], "is:pr archived:false is:merged author:@me login fix sort:updated-desc")
         self.assertEqual(sum("login" in c for c in calls), 2)
         with self.assertRaises(ValueError):
             poller.merged("acme is:open", "mine")

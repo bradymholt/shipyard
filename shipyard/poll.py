@@ -88,6 +88,7 @@ MERGED_SEARCHES = {
     "review": "is:merged reviewed-by:@me -author:@me",
 }
 MERGED_PAGE_SIZE = 10  # a view's Show more reveals 10 at a time
+MERGED_SEARCH_MAX = 128  # GitHub refuses a search query over 256 characters
 RECENT_MERGED = 25  # your latest merges across every repo, which the page narrows to a view
 
 MERGED_QUERY = """
@@ -538,12 +539,15 @@ class Poller:
         search = self.github.graphql(MERGED_QUERY, {"q": q, "after": None, "first": RECENT_MERGED})["search"]
         return [page_pr(n) for n in search["nodes"] if n and n.get("number")]
 
-    def merged(self, view, kind, after=None):
-        """One page of a view's merged history (all of yours with no view), newest first."""
+    def merged(self, view, kind, after=None, text=""):
+        """One page of a view's merged history (all of yours with no view), newest first,
+        narrowed to PRs matching `text` when given."""
         if kind not in MERGED_SEARCHES:
             raise ValueError(f'Unknown merged list "{kind}".')
         scope = f"{self.scope(view)} " if view else ""
-        q = f"is:pr archived:false {scope}{MERGED_SEARCHES[kind]} sort:updated-desc"
+        text = " ".join(text.split())[:MERGED_SEARCH_MAX]
+        words = f"{text} " if text else ""
+        q = f"is:pr archived:false {scope}{MERGED_SEARCHES[kind]} {words}sort:updated-desc"
         search = self.github.graphql(MERGED_QUERY, {"q": q, "after": after or None, "first": MERGED_PAGE_SIZE})["search"]
         page = search["pageInfo"]
         return {"prs": [page_pr(n) for n in search["nodes"] if n and n.get("number")],

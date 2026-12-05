@@ -449,6 +449,17 @@ try {
   check(errors.length === 0, `no page errors${errors.length ? `: ${errors.join(" | ")}` : ""}`);
 
   check(mergedCalls.length === 0, "merged history arrives with the server's pushes, without the page asking");
+
+  console.log("merged search");
+  await page.locator("#merged-search").fill("99");
+  await page.waitForSelector('.merged-divider.search ~ .card.merged[data-key="o/r#99"]');
+  check(mergedCalls.at(-1)?.includes("q=99"), "a merged search asks the server's GitHub search for the text");
+  await page.locator("#merged-search").fill("no such pr");
+  await page.waitForSelector(".merged-none");
+  check(await page.locator(".card.merged").count() === 0, "a search with no matches says so instead of showing recent merges");
+  await page.locator("#merged-search").press("Escape");
+  await page.waitForSelector(".merged-divider:not(.search)");
+  check(await page.locator("#merged-search").inputValue() === "", "Esc clears the search and brings back Recently merged");
   check(direct.length === 0, `the page never calls api.github.com itself${direct.length ? `: ${direct.join(" | ")}` : ""}`);
 
   console.log("first run");

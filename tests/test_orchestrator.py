@@ -229,6 +229,8 @@ class SharedCosts(OrchestratorCase):
             self.comp.merged_history("o/r", "mine")
             self.comp.merged_history("o/r ", "mine")
             self.assertEqual(search.call_count, 1)
+            self.comp.merged_history("o/r", "mine", text="login")
+            self.assertEqual(search.call_count, 2)
 
     def test_insights_search_recent_merges_once_per_view(self):
         node = pr_node(state="MERGED", merged_at="2026-10-20T00:00:00Z")

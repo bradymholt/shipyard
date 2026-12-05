@@ -3,7 +3,7 @@ import { $, listBody, LS, narrowViewport, saveStoredSet, state, storedSet } from
 import { AGENT_ICONS, agoSpan, busy, DEFAULT_AGENT_ICON, EMPTY_ICON, esc, fmtCode, ICONS, labelColors, LANE_CHEVRON, LAUNCH_ICON, showError, timeAgo } from "./html.js";
 import { apiCall, apiJson, apiPost, getCurrentRepo, serverStatusHtml, worktreeFor } from "./server.js";
 import { applyServerPrs, fetchMergedPage, githubProblem, MERGED_INITIAL, MERGED_MAX_PAGES_PER_CLICK, MERGED_SEARCHES, MERGED_STEP, mergeMergedLists, ownerType, prKey, viewTargets } from "./data.js";
-import { agentName, awaitingReview, stackParents, ciOk, rollupState, serverPr, hasNewCommitsSinceReview, hasUnreadComment, changedFor, isSnoozed, isUnseen, laneOf, markSeen, matchesFilter, needsYou, nextChip, reviewedMergedItems, reviewItem, reviewLaneOf, reviewRequestedForViewer, sortComparator } from "./prs.js";
+import { agentName, awaitingReview, stackParents, ciOk, rollupState, serverPr, hasNewCommitsSinceReview, hasUnreadComment, changedFor, isReviewedMerge, isSnoozed, isUnseen, laneOf, markSeen, matchesFilter, needsYou, nextChip, reviewedMergedItems, reviewItem, reviewLaneOf, reviewRequestedForViewer, sortComparator } from "./prs.js";
 import { insightsHtml, stackedPanels } from "./insights.js";
 import { maybeShowWelcome } from "./welcome.js";
 import { closeSidebar, openSidebar, PASS_LABELS, renderSidebar, sessionTarget, sidebarKey } from "./sidebar.js";
@@ -272,6 +272,45 @@ const mergedItems = () => (mergedKind() === "review" ? reviewedMergedItems() : s
 
 const mergedHasMore = () => state[MERGED_SEARCHES[mergedKind()].cursorKey] !== null;
 
+const searchingMerged = () => !!state.mergedSearch.text;
+
+const mergedSearchKey = () => JSON.stringify([mergedKind(), getCurrentRepo(), state.mergedSearch.text]);
+
+const mergedSearchItems = () => (mergedKind() === "review"
+  ? state.mergedSearch.prs.filter(isReviewedMerge) : state.mergedSearch.prs);
+
+// A result that arrives after the kind, view, or text changed is for a search no longer showing.
+async function searchMerged(more = false) {
+  const s = state.mergedSearch;
+  if (more && s.loading) return;
+  const key = mergedSearchKey();
+  if (!more) Object.assign(s, { key, prs: [], after: null, error: "" });
+  s.loading = true;
+  try {
+    const { prs, after } = await fetchMergedPage(mergedKind(), more ? s.after : null, s.text);
+    if (s.key !== key) return;
+    s.prs = mergeMergedLists(s.prs, prs);
+    s.after = after;
+  } catch (err) {
+    if (s.key === key) s.error = err.message;
+  } finally {
+    if (s.key === key) { s.loading = false; render(); }
+  }
+}
+
+function mergedSearchSection() {
+  const s = state.mergedSearch;
+  const items = mergedSearchItems();
+  let out = items.map(mergedCard).join("");
+  if (!s.loading && !items.length) {
+    out += `<div class="merged-none">${esc(s.error ? `Search failed: ${s.error}` : "No merged pull requests match.")}</div>`;
+  }
+  const action = s.loading ? `<button type="button" class="merged-more" disabled>Searching…</button>`
+    : s.after ? `<button type="button" class="merged-more" data-merged="more">Show more</button>` : "";
+  if (action) out += `<div class="merged-actions">${action}</div>`;
+  return out;
+}
+
 function mergedSection(items, renderItem) {
   const shown = items.slice(0, MERGED_INITIAL + state.mergedExtra);
   let out = shown.map(renderItem).join("");
@@ -424,6 +463,7 @@ function renderBoard() {
   const attention = mineCount + reviewCount;
   document.title = attention ? `Shipyard (${attention})` : "Shipyard";
   $("#sort-select").classList.toggle("hidden", state.filter === "insights");
+  $("#merged-search").classList.toggle("hidden", state.filter === "insights");
   if (state.filter === "insights") {
     $("#list-title").innerHTML = `Insights · ${targetLinkHtml()}`;
     listBody.innerHTML = state.targetedLoaded ? insightsHtml(render)
@@ -443,7 +483,9 @@ function renderBoard() {
   const defs = reviewBoard
     ? [["To review", "yellow"], ["Review submitted", "green"]]
     : [["Working", "blue"], ["Waiting", "yellow"], ["Ready", "green"]];
-  const recentMerged = mergedItems();
+  const searching = searchingMerged();
+  if (searching && state.mergedSearch.key !== mergedSearchKey()) searchMerged();
+  const recentMerged = searching ? mergedSearchItems() : mergedItems();
   let html = `<div class="board${reviewBoard ? " two-lane" : ""}">` + defs.map(([name, color], i) => {
     const inLane = laneItems[i];
     const laneKeys = new Set(inLane.map(prKey));
@@ -488,7 +530,9 @@ function renderBoard() {
       laneHtml += `<button type="button" class="snoozed-toggle" aria-expanded="${open}" data-snoozed-lane="${esc(laneKey)}"><span>${snoozedCount} snoozed${LANE_CHEVRON}</span></button>`;
       if (open) laneHtml += renderGroup(isSnoozed);
     }
-    if (i === (reviewBoard ? 1 : 2) && recentMerged.length) {
+    if (i === (reviewBoard ? 1 : 2) && searching) {
+      laneHtml += '<div class="merged-divider search"></div>' + mergedSearchSection();
+    } else if (i === (reviewBoard ? 1 : 2) && recentMerged.length) {
       laneHtml += '<div class="merged-divider"></div>' + mergedSection(recentMerged, mergedCard);
     }
     const needs = stepsFor(inLane);
@@ -506,7 +550,7 @@ function renderBoard() {
       ${laneHtml || `<div class="lane-empty">${EMPTY_ICON}<span>${laneEmptyText(name, reviewBoard)}</span></div>`}
     </div>`;
   }).join("") + "</div>";
-  if (!count && !recentMerged.length) html = "";
+  if (!count && !recentMerged.length && !searching) html = "";
   const targetLink = targetLinkHtml();
 
   // Until the server's first poll, show the spinner (or why it failed) rather than
@@ -561,6 +605,7 @@ listBody.addEventListener("click", async (e) => {
   const mergedMore = e.target.closest("button.merged-more");
   if (mergedMore) {
     if (mergedMore.dataset.merged === "less") { state.mergedExtra = 0; render(); }
+    else if (searchingMerged()) { searchMerged(true); render(); }
     else revealMoreMerged();
     return;
   }
@@ -619,6 +664,24 @@ listBody.addEventListener("click", async (e) => {
     togglesInFlight.delete(togglePr.id);
   }
   render();
+});
+
+let searchTimer;
+$("#merged-search").addEventListener("input", (e) => {
+  clearTimeout(searchTimer);
+  searchTimer = setTimeout(() => {
+    const text = e.target.value.trim().replace(/\s+/g, " ");
+    if (text === state.mergedSearch.text) return;
+    state.mergedSearch.text = text;
+    render();
+  }, 300);
+});
+
+$("#merged-search").addEventListener("keydown", (e) => {
+  if (e.key !== "Escape" || !e.target.value) return;
+  e.stopPropagation();
+  e.target.value = "";
+  e.target.dispatchEvent(new Event("input"));
 });
 
 $("#sort-select").addEventListener("change", (e) => {
