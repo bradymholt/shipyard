@@ -465,10 +465,13 @@ try {
   await page.locator("#search-input").fill("no such pr");
   check(await page.waitForFunction(() => !document.querySelector(".card") && document.querySelector(".merged-none"), null, { timeout: 3000 })
     .then(() => true, () => false), "a search with no matches empties the board instead of showing recent merges");
-  await page.locator("#search-input").press("Escape");
+  await page.locator("#search-input").fill("#101");
+  await page.waitForSelector(".card:not(.merged) >> nth=0");
+  await page.locator("#search-input").blur();
+  await page.keyboard.press("Escape");
   await page.waitForSelector(".merged-divider:not(.search)");
   check(await page.locator("#search-input").waitFor({ state: "hidden", timeout: 2000 }).then(() => true, () => false),
-    "Esc clears the search and collapses it to the icon");
+    "Esc clears the search and collapses it to the icon, even with the box unfocused");
 
   console.log("first run");
   await page.route("**/api/setup-check", (route) => route.fulfill({ json: { ok: true, checks: [
