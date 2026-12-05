@@ -13,7 +13,8 @@ Run it from the dashboard directory and open the printed URL:
 
 Binds to localhost only. Discovery is read-only; branch actions and card buttons you
 choose can change local Git state or act on GitHub. The code lives in the shipyard/
-package; see shipyard/config.py for every setting in shipyard.config.json.
+package; see shipyard/config.py for every setting in
+~/.shipyard.config.json (or shipyard.config.json here).
 """
 from shipyard.app import main
 
