@@ -56,9 +56,8 @@ class State:
         self.lock = threading.RLock()
         with self.lock:
             self.db.executescript(SCHEMA)
-            # A restart (under launchd, saving the server's code reloads it) cuts running
-            # passes short. Re-running one could add a second turn to your session, so
-            # mark it failed; its card offers Try again.
+            # A restart cuts running passes short. Re-running one could add a second
+            # turn to your session, so mark it failed; its card offers Try again.
             self.db.execute("UPDATE passes SET status = 'failed', error = 'interrupted by a restart' "
                             "WHERE status IN ('running', 'queued')")
             for row in self.db.execute("SELECT card_id FROM passes WHERE error = 'interrupted by a restart' "
