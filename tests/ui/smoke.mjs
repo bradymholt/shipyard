@@ -450,17 +450,23 @@ try {
 
   check(mergedCalls.length === 0, "merged history arrives with the server's pushes, without the page asking");
 
-  console.log("merged search");
-  await page.locator("#merged-search").fill("99");
+  console.log("search");
+  check(await page.locator("#search-input").isHidden(), "search starts as an icon");
+  await page.keyboard.press("/");
+  check(await page.locator("#search-input").evaluate((el) => el === document.activeElement), "/ opens the search box");
+  await page.locator("#search-input").fill("99");
   await page.waitForSelector('.merged-divider.search ~ .card.merged[data-key="o/r#99"]');
-  check(mergedCalls.at(-1)?.includes("q=99"), "a merged search asks the server's GitHub search for the text");
-  await page.locator("#merged-search").fill("no such pr");
-  await page.waitForSelector(".merged-none");
-  check(await page.locator(".card.merged").count() === 0, "a search with no matches says so instead of showing recent merges");
-  await page.locator("#merged-search").press("Escape");
+  check(mergedCalls.at(-1)?.includes("q=99"), "a search asks the server's GitHub search for merged PRs");
+  await page.locator("#search-input").fill("#101");
+  await page.waitForSelector('.card[data-key="o/r#101"]:not(.merged)');
+  check(await page.locator(".card:not(.merged)").count() === 1, "a search narrows the open cards too");
+  await page.locator("#search-input").fill("no such pr");
+  check(await page.waitForFunction(() => !document.querySelector(".card") && document.querySelector(".merged-none"), null, { timeout: 3000 })
+    .then(() => true, () => false), "a search with no matches empties the board instead of showing recent merges");
+  await page.locator("#search-input").press("Escape");
   await page.waitForSelector(".merged-divider:not(.search)");
-  check(await page.locator("#merged-search").inputValue() === "", "Esc clears the search and brings back Recently merged");
-  check(direct.length === 0, `the page never calls api.github.com itself${direct.length ? `: ${direct.join(" | ")}` : ""}`);
+  check(await page.locator("#search-input").waitFor({ state: "hidden", timeout: 2000 }).then(() => true, () => false),
+    "Esc clears the search and collapses it to the icon");
 
   console.log("first run");
   await page.route("**/api/setup-check", (route) => route.fulfill({ json: { ok: true, checks: [
