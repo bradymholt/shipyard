@@ -242,31 +242,7 @@ Shipyard keeps its state (PRs, cards, pins) in `shipyard.db` under `~/Library/Ap
 
 ### Run at login (macOS)
 
-With Homebrew, `brew services start shipyard` does this. From a checkout, use `shipyard-launchd.py`.
-
-<details>
-<summary>Keep a checkout's server always running with a <code>launchd</code> agent</summary>
-
-`shipyard-launchd.py` runs the server as a `launchd` user agent, so it starts at login and comes back if it exits.
-
-```bash
-./shipyard-launchd.py install
-```
-
-That installs two agents, using absolute paths taken from this checkout: `local.shipyard` runs the server, and `local.shipyard-restart` watches `shipyard.py` and the `shipyard/` package to restart it when you save. `install` then confirms the server actually stayed running rather than crash-looping. Re-run it after moving the repo or upgrading Python.
-
-```bash
-./shipyard-launchd.py status     # state, pid, restart count, log sizes
-./shipyard-launchd.py restart
-./shipyard-launchd.py logs -f
-./shipyard-launchd.py uninstall
-```
-
-Output goes to `~/Library/Logs/shipyard.out.log` and `shipyard.err.log`. The plists are ordinary launchd agents, so read or tweak them directly if you want different settings. Saving a plist is not enough on its own, though: launchd only picks up changes at login or through `install`.
-
-If a plist in `~/Library/LaunchAgents` is a symlink, something else already owns it (a dotfiles repo, say). `install` leaves those files alone and just loads them, so it stays useful for starting agents your own setup only symlinked into place, and `uninstall` stops them without deleting anything it did not write.
-
-</details>
+With Homebrew, `brew services start shipyard` starts the server at login and restarts it if it exits.
 
 ## Development
 

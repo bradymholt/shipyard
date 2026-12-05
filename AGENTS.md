@@ -19,7 +19,7 @@ Claude Code, Codex, and other agents all read this file. Never create a separate
   `settings.js`, `insights.js` (the Insights tab's charts), and `html.js` (icons, escaping, formatting). A module can't assign to
   another's export, so shared mutable values live on `state`.
 - **`shipyard.py`** — thin launcher for the server (Python 3 stdlib
-  only). Keep it as the entry point: the run command, the launchd plist, and these docs
+  only). Keep it as the entry point: the run command, the Homebrew formula, and these docs
   all point at it.
 - **`shipyard/`** — the server. It serves the page, pushes your local checkouts with
   its state, runs branch and worktree actions, and watches your PRs as a shipping
@@ -40,12 +40,6 @@ Claude Code, Codex, and other agents all read this file. Never create a separate
 - **`tests/`** — `python3 -m unittest discover tests` for the server; `node
   tests/ui/smoke.mjs` drives the page in Chromium against `tests/ui/demo_server.py` (the
   real server over fake GitHub and agent data).
-- **`shipyard-launchd.py`** — macOS-only setup helper that runs the server as a
-  `launchd` agent (`install`, `status`, `restart`, `logs`, `uninstall`). Manages two
-  labels: `local.shipyard` for the server and `local.shipyard-restart`, a `WatchPaths`
-  agent that reloads it on save. A plist that is a symlink belongs to an external manager,
-  so it is loaded but never rewritten. Nothing else depends on this file; the app never
-  calls it. Keep platform-specific service code here rather than in `shipyard.py`.
 
 The server makes every GitHub call, with the `gh auth token` token; the page never
 talks to GitHub or holds a token. The page builds its lists from the PRs the server
@@ -75,8 +69,7 @@ There is nothing to build or install. Users install with Homebrew (`brew install
 bradymholt/tap/shipyard`, then `brew services start shipyard`), which puts the code in a
 folder that each upgrade replaces: keep nothing the server writes in the code folder, and
 don't assume a Git checkout or a working directory. The version is `__version__` in
-`shipyard/__init__.py` (`shipyard.py --version`). `shipyard-launchd.py` stays the way to
-run a checkout at login.
+`shipyard/__init__.py` (`shipyard.py --version`).
 
 ## Design system
 
@@ -101,6 +94,5 @@ the full suite. Keep
 unrelated work out of the commit, and stop rather than merge when something looks wrong.
 
 The server serves the page from the main checkout, so a merge reaches it only
-after that checkout pulls. Finish with `git pull --ff-only` there; open tabs reload themselves on the next push once nothing typed would be lost. The reload-on-save watcher
-restarts the server when the pull changes `shipyard.py` or `shipyard/`; if the server is
-still on its old process afterward, run `python3 shipyard-launchd.py restart`.
+after that checkout pulls. Finish with `git pull --ff-only` there; open tabs reload themselves on the next push once nothing typed would be lost. A pull that changes `shipyard.py` or
+`shipyard/` reaches the server only after it restarts.
