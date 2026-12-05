@@ -272,9 +272,18 @@ const mergedItems = () => (mergedKind() === "review" ? reviewedMergedItems() : s
 
 const mergedHasMore = () => state[MERGED_SEARCHES[mergedKind()].cursorKey] !== null;
 
-const searchingMerged = () => !!state.mergedSearch.text;
+const isSearching = () => !!state.search;
 
-const mergedSearchKey = () => JSON.stringify([mergedKind(), getCurrentRepo(), state.mergedSearch.text]);
+const mergedSearchKey = () => JSON.stringify([mergedKind(), getCurrentRepo(), state.search]);
+
+// GitHub qualifiers like repo: only mean something to the merged search.
+function matchesSearch(pr) {
+  const words = state.search.toLowerCase().split(" ").filter((w) => w && !w.includes(":"));
+  if (!words.length) return true;
+  const text = [pr.title, `#${pr.number}`, pr.repository?.nameWithOwner, pr.headRefName, pr.author?.login]
+    .join(" ").toLowerCase();
+  return words.every((w) => text.includes(w));
+}
 
 const mergedSearchItems = () => (mergedKind() === "review"
   ? state.mergedSearch.prs.filter(isReviewedMerge) : state.mergedSearch.prs);
@@ -287,7 +296,7 @@ async function searchMerged(more = false) {
   if (!more) Object.assign(s, { key, prs: [], after: null, error: "" });
   s.loading = true;
   try {
-    const { prs, after } = await fetchMergedPage(mergedKind(), more ? s.after : null, s.text);
+    const { prs, after } = await fetchMergedPage(mergedKind(), more ? s.after : null, state.search);
     if (s.key !== key) return;
     s.prs = mergeMergedLists(s.prs, prs);
     s.after = after;
@@ -463,7 +472,7 @@ function renderBoard() {
   const attention = mineCount + reviewCount;
   document.title = attention ? `Shipyard (${attention})` : "Shipyard";
   $("#sort-select").classList.toggle("hidden", state.filter === "insights");
-  $("#merged-search").classList.toggle("hidden", state.filter === "insights");
+  $("#search").classList.toggle("hidden", state.filter === "insights");
   if (state.filter === "insights") {
     $("#list-title").innerHTML = `Insights · ${targetLinkHtml()}`;
     listBody.innerHTML = state.targetedLoaded ? insightsHtml(render)
@@ -476,14 +485,14 @@ function renderBoard() {
   sizeSortSelect();  // a native select sizes to its widest option; shrink to the selected one so the caret hugs the text
 
   const parents = stackParents(dataset);
-  const matches = dataset.filter(reviewBoard ? reviewItem : matchesFilter);
+  const matches = dataset.filter(reviewBoard ? reviewItem : matchesFilter).filter(matchesSearch);
   const count = matches.length;
   const laneItems = reviewBoard ? [[], []] : [[], [], []];
   for (const pr of matches) laneItems[reviewBoard ? reviewLaneOf(pr) : laneOf(pr)].push(pr);
   const defs = reviewBoard
     ? [["To review", "yellow"], ["Review submitted", "green"]]
     : [["Working", "blue"], ["Waiting", "yellow"], ["Ready", "green"]];
-  const searching = searchingMerged();
+  const searching = isSearching();
   if (searching && state.mergedSearch.key !== mergedSearchKey()) searchMerged();
   const recentMerged = searching ? mergedSearchItems() : mergedItems();
   let html = `<div class="board${reviewBoard ? " two-lane" : ""}">` + defs.map(([name, color], i) => {
@@ -547,7 +556,7 @@ function renderBoard() {
     return `
     <div class="lane${collapsed ? " collapsed" : ""}">
       ${header}
-      ${laneHtml || `<div class="lane-empty">${EMPTY_ICON}<span>${laneEmptyText(name, reviewBoard)}</span></div>`}
+      ${laneHtml || `<div class="lane-empty">${EMPTY_ICON}<span>${searching ? "No matches" : laneEmptyText(name, reviewBoard)}</span></div>`}
     </div>`;
   }).join("") + "</div>";
   if (!count && !recentMerged.length && !searching) html = "";
@@ -564,7 +573,7 @@ function renderBoard() {
   }
   const needs = reviewBoard ? reviewCount : mineCount;
   const titleLabel = `${count} ${reviewBoard ? "review" : "open pull request"}${count === 1 ? "" : "s"}`
-    + (needs ? `, ${needs} need${needs === 1 ? "s" : ""} you` : "");
+    + (isSearching() ? ` match${count === 1 ? "es" : ""}` : needs ? `, ${needs} need${needs === 1 ? "s" : ""} you` : "");
   $("#list-title").innerHTML = `${titleLabel} · ${targetLink}`;
   const focused = document.activeElement?.matches?.(".card[data-key]") ? document.activeElement.dataset.key : null;
   listBody.innerHTML = html || `<div class="empty">${EMPTY_ICON}<span>No pull requests match.</span></div>`;
@@ -605,7 +614,7 @@ listBody.addEventListener("click", async (e) => {
   const mergedMore = e.target.closest("button.merged-more");
   if (mergedMore) {
     if (mergedMore.dataset.merged === "less") { state.mergedExtra = 0; render(); }
-    else if (searchingMerged()) { searchMerged(true); render(); }
+    else if (isSearching()) { searchMerged(true); render(); }
     else revealMoreMerged();
     return;
   }
@@ -666,22 +675,49 @@ listBody.addEventListener("click", async (e) => {
   render();
 });
 
+const search = $("#search");
+const searchInput = $("#search-input");
 let searchTimer;
-$("#merged-search").addEventListener("input", (e) => {
-  clearTimeout(searchTimer);
-  searchTimer = setTimeout(() => {
-    const text = e.target.value.trim().replace(/\s+/g, " ");
-    if (text === state.mergedSearch.text) return;
-    state.mergedSearch.text = text;
-    render();
-  }, 300);
-});
 
-$("#merged-search").addEventListener("keydown", (e) => {
-  if (e.key !== "Escape" || !e.target.value) return;
+function setSearch(text) {
+  clearTimeout(searchTimer);
+  search.classList.toggle("has-text", !!searchInput.value);
+  if (text === state.search) return;
+  state.search = text;
+  render();
+}
+
+function openSearch() {
+  search.classList.add("open");
+  searchInput.focus();
+}
+
+function closeSearch() {
+  searchInput.value = "";
+  setSearch("");
+  search.classList.remove("open");
+  searchInput.blur();
+}
+
+searchInput.addEventListener("input", () => {
+  search.classList.toggle("has-text", !!searchInput.value);
+  clearTimeout(searchTimer);
+  searchTimer = setTimeout(() => setSearch(searchInput.value.trim().replace(/\s+/g, " ")), 300);
+});
+searchInput.addEventListener("keydown", (e) => {
+  if (e.key !== "Escape") return;
   e.stopPropagation();
-  e.target.value = "";
-  e.target.dispatchEvent(new Event("input"));
+  closeSearch();
+});
+searchInput.addEventListener("blur", () => { if (!searchInput.value) search.classList.remove("open"); });
+// mousedown, not click: the input would blur and collapse the box before the click landed.
+$("#search-toggle").addEventListener("mousedown", (e) => { e.preventDefault(); openSearch(); });
+$("#search-toggle").addEventListener("click", openSearch);
+$("#search-clear").addEventListener("mousedown", (e) => {
+  e.preventDefault();
+  searchInput.value = "";
+  setSearch("");
+  searchInput.focus();
 });
 
 $("#sort-select").addEventListener("change", (e) => {
@@ -710,10 +746,14 @@ $("#shortcuts-hint").addEventListener("click", () => $("#shortcuts-dialog").show
 
 // j and k walk the cards in reading order; with the sidebar open, it follows along. ? lists the shortcuts.
 document.addEventListener("keydown", (e) => {
-  if (!["j", "k", "?"].includes(e.key) || e.metaKey || e.ctrlKey || e.altKey) return;
+  if (!["j", "k", "?", "/"].includes(e.key) || e.metaKey || e.ctrlKey || e.altKey) return;
   if (e.target.closest?.("input, textarea, select, [contenteditable]") || document.querySelector("dialog[open]")) return;
   if (e.key === "?") { e.preventDefault(); $("#shortcuts-dialog").showModal(); return; }
   if (document.body.classList.contains("settings-open")) return;
+  if (e.key === "/") {
+    if (state.filter !== "insights") { e.preventDefault(); openSearch(); }
+    return;
+  }
   const cards = [...listBody.querySelectorAll(".card[data-key]")].filter((c) => c.offsetParent);
   const current = sidebarKey || (document.activeElement?.matches?.(".card[data-key]") ? document.activeElement.dataset.key : null);
   const at = cards.findIndex((c) => c.dataset.key === current);

@@ -362,14 +362,32 @@ dialog#welcome-dialog::backdrop { background: var(--scrim); }
   border-radius: 0.375rem;
   cursor: pointer;
 }
-#merged-search {
-  margin-left: auto; width: 11rem; align-self: center;
-  border: 1px solid var(--border); border-radius: 0.375rem; background: var(--surface);
-  color: var(--fg); font: 500 0.75rem var(--sans); padding: 0.1875rem 0.5rem; outline: none;
+.search {
+  margin-left: auto; align-self: center; display: inline-flex; align-items: center;
+  height: 1.625rem; border: 1px solid transparent; border-radius: 0.375rem;
+  transition: border-color .15s, background-color .15s, box-shadow .15s;
 }
-#merged-search::placeholder { color: var(--fg-muted); }
-#merged-search:focus { border-color: var(--teal); box-shadow: 0 0 0 3px color-mix(in srgb, var(--teal) 20%, transparent); }
-#merged-search:not(.hidden) + #sort-select { margin-left: 0; }
+.search.open { border-color: var(--border); background: var(--surface); }
+.search.open:focus-within { border-color: var(--teal); box-shadow: 0 0 0 3px color-mix(in srgb, var(--teal) 20%, transparent); }
+.search:not(.hidden) + #sort-select { margin-left: 0; }
+.search button {
+  display: inline-flex; align-items: center; justify-content: center; align-self: stretch;
+  padding: 0 0.4375rem; border: 0; border-radius: 0.375rem; background: none;
+}
+.search button svg { fill: var(--fg-muted); }
+.search:not(.open) .search-toggle:hover { background: var(--btn-hover); }
+.search-toggle:hover svg, .search-clear:hover svg { fill: var(--fg); }
+.search.open .search-toggle { cursor: text; }
+.search.open .search-toggle:hover { background: none; }
+.search input, .search input:focus {
+  width: 0; padding: 0; border: 0; background: none; box-shadow: none;
+  color: var(--fg); font: 500 0.75rem var(--sans); visibility: hidden;
+  transition: width .18s ease, visibility 0s .18s;
+}
+.search.open input { width: 13rem; visibility: visible; transition: width .18s ease; }
+.search input::placeholder { color: var(--fg-muted); }
+.search-clear { visibility: hidden; }
+.search.open.has-text .search-clear { visibility: visible; }
 #sort-select:hover { background-color: var(--btn-hover); color: var(--fg); }
 #sort-select:focus { outline: none; border-color: transparent; box-shadow: none; }
 
