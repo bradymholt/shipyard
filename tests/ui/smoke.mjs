@@ -462,6 +462,7 @@ try {
   check(await page.locator(".card:not(.merged)").count() === 1, "a search narrows the open cards too");
   check((await page.locator("#list-title").textContent()).startsWith("1 of ") && await page.locator("#search.filtering").count() === 1,
     "a filtered board says how many of its PRs match and tints the search box");
+  check((await page.locator("#search-banner").textContent()).includes("“#101”"), "a filtered board shows a bar naming the search");
   await page.locator("#search-input").fill("no such pr");
   check(await page.waitForFunction(() => !document.querySelector(".card") && document.querySelector(".merged-none"), null, { timeout: 3000 })
     .then(() => true, () => false), "a search with no matches empties the board instead of showing recent merges");
