@@ -33,9 +33,10 @@ Claude Code, Codex, and other agents all read this file. Never create a separate
   agent directly, and nothing posts under the user's name without the page showing the
   text first.
   Binds to localhost; discovery is read-only.
-- **`shipyard.config.json`** — server config (scan roots, app launcher, coding agent,
-  `rules`, and the `auto` trust flags). Copy from `shipyard.config.example.json`; every
-  setting is validated in `shipyard/config.py`.
+- **`~/.shipyard.config.json`**, or **`shipyard.config.json`** in the repo when that doesn't
+  exist — server config (scan roots, app launcher, coding agent, `rules`, and the `auto`
+  trust flags). Copy from `shipyard.config.example.json`; every setting is validated in
+  `shipyard/config.py`. Saves write through a symlink to its target.
 - **`tests/`** — `python3 -m unittest discover tests` for the server; `node
   tests/ui/smoke.mjs` drives the page in Chromium against `tests/ui/demo_server.py` (the
   real server over fake GitHub and agent data).
@@ -52,7 +53,7 @@ pushes, filtered to the current view, including your latest merges, which the se
 searches every 15 minutes and pushes as their own event. It asks `/api/merged` only
 for a view's older merges (Show more), reads a PR's timeline from `/api/timeline`,
 and acts through `/api/pr-action`.
-Settings live in `shipyard.config.json`, and the settings page (`#settings`) edits them too. Its fields
+Settings live in that config file, and the settings page (`#settings`) edits them too. Its fields
 come from `FIELDS` in `shipyard/settings.py`: each has a path into the file, a default, and
 how the page shows it. A save splices one value into the file's own JSON at that path (a
 reset deletes it), validates the result, and writes the raw form back, never the validated

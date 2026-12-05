@@ -3,7 +3,9 @@ import os
 import tempfile
 import unittest
 
-from shipyard.config import validate_auto, validate_config, validate_rules
+from pathlib import Path
+
+from shipyard.config import REPO_DIR, find_config_path, validate_auto, validate_config, validate_rules, write_raw
 from shipyard import passes, settings
 from shipyard.poll import Poller, signature, snapshot
 
@@ -78,6 +80,23 @@ class Config(unittest.TestCase):
         self.assertNotIn("prompt_url", validate_config({"agent": {"prompt_url": "claude://code/new"}})["agent"],
                          "a config from before the setting was retired still loads")
 
+
+
+class ConfigPath(unittest.TestCase):
+    def test_home_config_wins_over_repo_fallback(self):
+        with tempfile.TemporaryDirectory() as home:
+            self.assertEqual(find_config_path(home), REPO_DIR / "shipyard.config.json")
+            (Path(home) / ".shipyard.config.json").write_text("{}")
+            self.assertEqual(find_config_path(home), Path(home) / ".shipyard.config.json")
+
+    def test_save_through_symlink_keeps_it(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            target, link = Path(tmp) / "dotfiles.json", Path(tmp) / ".shipyard.config.json"
+            target.write_text("{}")
+            link.symlink_to(target)
+            write_raw({"theme": "dark"}, link)
+            self.assertTrue(link.is_symlink())
+            self.assertEqual(json.loads(target.read_text()), {"theme": "dark"})
 
 
 class Snapshot(unittest.TestCase):

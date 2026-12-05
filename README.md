@@ -84,10 +84,10 @@ Discovery is read-only. Actions you choose can fetch, create, or switch local br
 
 ### Configuration
 
-Settings live in `shipyard.config.json` next to `shipyard.py`. The settings page (⚙, at `#settings`) edits the same file: it shows each setting's default, marks the ones the file changes, and has a Reset that takes a setting back out. The server picks up a hand edit within a minute (`roots` needs a restart). Start from the example:
+Settings live in `~/.shipyard.config.json` when that file exists, otherwise in `shipyard.config.json` next to `shipyard.py`; a symlink works too, so the file can live in a dotfiles repo. The settings page (⚙, at `#settings`) edits the same file: it shows each setting's default, marks the ones the file changes, and has a Reset that takes a setting back out. The server picks up a hand edit within a minute (`roots` needs a restart). Start from the example:
 
 ```bash
-cp shipyard.config.example.json shipyard.config.json
+cp shipyard.config.example.json ~/.shipyard.config.json   # or shipyard.config.json here
 ```
 
 ```json

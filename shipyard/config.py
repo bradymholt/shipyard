@@ -37,7 +37,15 @@ from .agents import ADAPTERS
 
 REPO_DIR = Path(__file__).resolve().parent.parent
 CONFIG_FILE = "shipyard.config.json"
-CONFIG_PATH = REPO_DIR / CONFIG_FILE
+
+
+def find_config_path(home=None):
+    """~/.shipyard.config.json when it exists, else shipyard.config.json in the repo."""
+    home_path = Path(home or Path.home()) / f".{CONFIG_FILE}"
+    return home_path if home_path.exists() else REPO_DIR / CONFIG_FILE
+
+
+CONFIG_PATH = find_config_path()
 
 # Each app brings its own defaults; a setting in the file wins over them. The command
 # needs that app's command-line tool on the PATH.
@@ -367,6 +375,7 @@ def format_json(value, depth=0):
 
 
 def write_raw(raw, path=CONFIG_PATH):
+    path = Path(path).resolve()
     tmp = Path(f"{path}.tmp")
     tmp.write_text(format_json(raw) + "\n")
     os.replace(tmp, path)
