@@ -748,6 +748,15 @@ narrowViewport.addEventListener("change", render);
 
 $("#shortcuts-hint").addEventListener("click", () => $("#shortcuts-dialog").showModal());
 
+// Capture runs this before the sidebar's own Esc handler, which would otherwise close the
+// sidebar first and leave this one seeing no sidebar, clearing the search on the same press.
+document.addEventListener("keydown", (e) => {
+  if (e.key !== "Escape" || !state.search || sidebarKey || document.querySelector("dialog[open]")) return;
+  if (e.target.closest?.("input, textarea, select, [contenteditable]")) return;
+  if (document.body.classList.contains("settings-open")) return;
+  closeSearch();
+}, true);
+
 // j and k walk the cards in reading order; with the sidebar open, it follows along. ? lists the shortcuts.
 document.addEventListener("keydown", (e) => {
   if (!["j", "k", "?", "/"].includes(e.key) || e.metaKey || e.ctrlKey || e.altKey) return;
