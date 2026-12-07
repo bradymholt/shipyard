@@ -208,8 +208,11 @@ try {
   const reply = sb.locator(".nc-proposal textarea");
   check((await reply.inputValue()).startsWith("GitHub doesn't retry"), "drafted reply is shown in full before posting");
   await reply.fill("Edited: dropping to 3 retries with jitter.");
+  const replied = page.waitForResponse((r) => r.url().includes("/api/card-action"));
   await sb.locator('button.nc-run[data-action="post_reply"]').click();
-  await page.waitForFunction(() => !document.querySelector('#sidebar button.nc-run[data-action="post_reply"]'));
+  check(await sb.locator('button.nc-run[data-action="post_reply"]').count() === 0, "Post reply closes the card on the click");
+  await replied;
+  await page.waitForFunction(() => window.__dashboard.state.serverState.prs["o/r#101"].activity.some((a) => a.text.includes("posted a reply")));
   const posted = await page.evaluate(() => window.__dashboard.state.serverState.prs["o/r#101"].activity.map((a) => a.text));
   check(posted.includes("posted a reply on a review thread"), "Post reply goes through the server and the card closes");
   await sb.locator('button.nc-run[data-pr-action="rerequest_review"]').click();

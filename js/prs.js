@@ -147,6 +147,14 @@ export function markRequested(pr, reviewers) {
   pr.reviewRequests = { nodes: [...(pr.reviewRequests?.nodes || []), ...added] };
 }
 
+// Checks start again after a re-run or a pushed fix. Copied, not changed in place, so a failure can restore the server's copy.
+export function markChecksRunning(pr) {
+  const [head, ...rest] = pr.commits?.nodes || [];
+  const rollup = head?.commit?.statusCheckRollup;
+  if (!rollup) return;
+  pr.commits = { ...pr.commits, nodes: [{ ...head, commit: { ...head.commit, statusCheckRollup: { ...rollup, state: "PENDING" } } }, ...rest] };
+}
+
 // Likewise for a review you just submitted, so the card moves to Review submitted.
 export function markReviewed(pr, reviewState) {
   const key = prKey(pr);
