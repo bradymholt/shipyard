@@ -207,3 +207,16 @@ class ResolveConflicts(GitCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class HttpsRemote(unittest.TestCase):
+    def test_network_commands_reach_github_over_https(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        git(tmp.name, "init", "-q")
+        git(tmp.name, "remote", "add", "origin", "git@github.com:o/r.git")
+        config = worktrees.git_command(tmp.name, "fetch")[3:-1]
+        for args in (("ls-remote", "--get-url", "origin"), ("remote", "get-url", "--push", "origin")):
+            url = git(tmp.name, *config, *args)
+            self.assertEqual(url, "https://github.com/o/r.git")
+        self.assertEqual(worktrees.git_command(tmp.name, "status"), ["git", "-C", tmp.name, "status"])
