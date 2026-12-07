@@ -303,12 +303,18 @@ try {
   const readyBtn = sb.locator('button.nc-run[data-pr-action="mark_ready"]');
   await sb.locator(".nc-reviewer input").fill("@ana");
   check(await readyBtn.textContent() === "Request review and mark ready", "naming a reviewer says the request goes out too");
+  let releaseReady;
+  const readyHeld = new Promise((resolve) => { releaseReady = resolve; });
+  await page.route("**/api/pr-action?*action=mark_ready*", async (route) => { await readyHeld; await route.continue(); });
   const markedReady = page.waitForResponse((r) => r.url().includes("action=mark_ready"));
   await readyBtn.click();
+  check(!(await page.evaluate(() => document.body.classList.contains("sidebar-open"))), "Mark ready closes the sidebar on the click");
+  check(await page.locator('.card.draft[data-key="o/r#104"]').count() === 0 && await page.locator('.card[data-key="o/r#104"] .next-row:has-text("Mark ready")').count() === 0
+    && await page.locator('.card[data-key="o/r#104"] .reviewers').innerHTML().then((h) => h.includes("ana")),
+    "the card leaves draft with the reviewer requested before GitHub answers");
+  releaseReady();
   check(JSON.parse((await markedReady).request().postData()).payload.reviewers.join() === "ana", "Mark ready sends the reviewer you named");
-  await page.waitForFunction(() => !document.querySelector('.card.draft[data-key="o/r#104"]'));
-  check(await page.locator('.card[data-key="o/r#104"] .reviewers').innerHTML().then((h) => h.includes("ana")), "the card leaves draft with the reviewer requested");
-  await page.keyboard.press("Escape");
+  await page.unroute("**/api/pr-action?*action=mark_ready*");
 
   await page.locator('.card[data-key="o/r#105"] .card-meta').click();
   await page.waitForSelector("#sidebar select[data-snooze]");
