@@ -144,7 +144,9 @@ query($q: String!, $after: String) {
 
 # What the page's sidebar lists under Activity, read when it opens.
 TIMELINE_QUERY = """
-query($id: ID!) { node(id: $id) { ... on PullRequest {
+query($id: ID!, $draft: Boolean = false) { node(id: $id) { ... on PullRequest {
+  suggestedReviewers @include(if: $draft) { reviewer { login } }
+  repository @include(if: $draft) { assignableUsers(first: 100) { nodes { login } } }
   pendingReviews: reviews(first: 5, states: [PENDING]) { nodes { id body author { login }
     comments(first: 100) { nodes { id body path line startLine originalLine outdated diffHunk } } } }
   conversation: comments(last: 10) { nodes { id body createdAt url author { __typename login avatarUrl } } }
@@ -581,10 +583,10 @@ class Poller:
                 out[kind] += rows
         return out
 
-    def timeline(self, node_id):
+    def timeline(self, node_id, draft=False):
         if not node_id:
             raise ValueError("Which PR?")
-        node = self.github.graphql(TIMELINE_QUERY, {"id": node_id}).get("node")
+        node = self.github.graphql(TIMELINE_QUERY, {"id": node_id, "draft": draft}).get("node")
         if not node:
             raise LookupError("GitHub has no such PR, or the token can't see it.")
         return node

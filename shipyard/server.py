@@ -146,7 +146,7 @@ class Handler(http.server.SimpleHTTPRequestHandler):
             return self._api_call(lambda c: c.settings())
         if path == "/api/timeline":
             q = parse_qs(parsed.query)
-            return self._api_call(lambda c: c.timeline((q.get("id") or [""])[0]))
+            return self._api_call(lambda c: c.timeline((q.get("id") or [""])[0], (q.get("draft") or [""])[0] == "1"))
         if path == "/api/merged":
             q = {k: v[0] for k, v in parse_qs(parsed.query).items()}
             return self._api_call(lambda c: c.merged_history(q.get("view", ""), q.get("kind", ""), q.get("after"),

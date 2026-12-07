@@ -151,6 +151,8 @@ FIELDS = [
            lambda cfg: cfg["rules"]["resolve_conflicts"] is not False, help="When your PR conflicts with its base."),
     _field("rules", ("rules", "update_stack"), "switch", "Update stacked branch", lambda cfg: cfg["rules"]["update_stack"],
            help="When the PR yours is stacked on has commits your branch doesn't."),
+    _field("rules", ("rules", "mark_ready"), "switch", "Mark ready", lambda cfg: cfg["rules"]["mark_ready"],
+           help="When your PR is a draft, with an option to request a reviewer first."),
     _field("rules", ("rules", "rerequest_review"), "switch", "Re-request review",
            lambda cfg: cfg["rules"]["rerequest_review"],
            help="When you've pushed or replied after changes were requested, or an approval was dismissed."),

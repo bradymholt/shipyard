@@ -98,9 +98,17 @@ class DemoGitHub(FakeGitHub):
             for d in self.drafts.values():
                 d["comments"] = [c for c in d["comments"] if c["id"] != variables["id"]]
             return {}
+        if "markPullRequestReadyForReview" in query:
+            node = self.nodes[variables["id"]]
+            node["isDraft"] = False
+            self.put(node, *[name for name, nodes in self.lists.items() if node in nodes])
+            return {}
         if "node(id:" in query:
             d = self.drafts.get(variables["id"])
             return {"node": {
+                **({"suggestedReviewers": [{"reviewer": {"login": "ana"}}],
+                    "repository": {"assignableUsers": {"nodes": [{"login": "me"}, {"login": "raj"}]}}}
+                   if variables.get("draft") else {}),
                 "conversation": {"nodes": copy.deepcopy(self.talk.get(variables["id"], []))}, "reviews": {"nodes": []},
                 "reviewThreads": {"nodes": [
                     {"isResolved": t["isResolved"], "path": t["path"], "line": t["line"],

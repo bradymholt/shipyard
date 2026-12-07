@@ -177,6 +177,12 @@ class MemoryChips(unittest.TestCase):
     def test_idle_draft_gets_no_chip(self):
         self.assertIsNone(rules.memory_chip(snap(draft=True, committed="2026-10-01T08:00:00Z"), RULES, NOW))
 
+    def test_your_draft_asks_to_be_marked_ready_after_red_steps(self):
+        steps = rules.next_steps(snap(draft=True, ci="FAILURE"), RULES, now=NOW)
+        self.assertEqual([s["kind"] for s in steps], ["fix_ci", "mark_ready"])
+        self.assertTrue(steps[-1]["optional"])
+        self.assertEqual(rules.next_steps(snap(draft=True), validate_rules({"mark_ready": False}), now=NOW), [])
+
     def test_snooze_wins_until_it_expires(self):
         s = snap(requested=["rev"], requested_at={"rev": "2026-10-20T10:00:00Z"})
         chip = rules.memory_chip(s, RULES, NOW, "2026-10-26T00:00:00Z")
@@ -249,7 +255,8 @@ class NextSteps(unittest.TestCase):
             (snap(**approved), ["Reply to approval · 1", "Merge"]),
             (snap(**approved, state="MERGED"), ["Reply to approval · 1"]),
             (snap(decision="APPROVED", state="MERGED"), []),
-            (snap(decision="APPROVED", draft=True), []),
+            (snap(decision="APPROVED", draft=True), ["Mark ready"]),
+            (snap(author="alice", draft=True), []),
             (snap(author="alice", requested=["me"]), ["Review"]),
             (snap(author="alice", requested=["me"], my_review=mine_review("CHANGES_REQUESTED")), ["Re-review"]),
             (snap(author="alice", my_review=mine_review("DISMISSED")), ["Re-review"]),

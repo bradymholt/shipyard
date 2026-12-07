@@ -94,7 +94,8 @@ try {
   check(await page.locator('.card[data-key^="o/r#10"] .review-badge.changes').count() === 0, "no standalone Changes requested badge");
   check((await chipText(page, 103))?.trim() === "Merge", "approved and green → Merge");
   check((await chipText(page, 109))?.includes("Reply to approval · 1"), "approved with comments, auto-merge on → Reply to approval · 1");
-  check(await page.locator('.card[data-key="o/r#104"] .next-row').count() === 0, "an idle draft gets no chip");
+  check(await chipText(page, 104) === "Mark ready" && await page.locator('.card[data-key="o/r#104"] .next-row.optional').count() === 1,
+    "your draft's next step is Mark ready, without counting as needing you");
   check((await chipText(page, 105))?.includes("Nudge · 1d"), "server memory chip → Nudge · 1d");
   check(await page.locator('.card[data-key="o/r#105"] .next-row.optional').count() === 1, "a nudge is optional, so it doesn't count as needing you");
   check(await page.locator('.card[data-key="o/r#101"] .plan-dot').count() === 1, "plan-ready dot on a card with a pass");
@@ -254,7 +255,7 @@ try {
   check(await page.locator('.card[data-key="o/r#103"]:not(.merged)').count() === 0, "Merge moves the card to Recently merged right away");
   check(!(await page.evaluate(() => document.body.classList.contains("sidebar-open"))), "Merge closes the sidebar");
 
-  const amKey = await page.locator(".card[data-key]:has(button.am-toggle.off:not(.draft-toggle))").first().getAttribute("data-key");
+  const amKey = await page.locator(".card[data-key]:has(button.am-toggle.off)").first().getAttribute("data-key");
   const am = page.locator(`.card[data-key="${amKey}"] button.am-toggle`);
   let refuseAutoMerge;
   const autoMergeRefused = new Promise((resolve) => { refuseAutoMerge = resolve; });
@@ -281,7 +282,10 @@ try {
   check((await sb.locator(".cv-item").count()) === 1 && (await sb.locator(".cv-body").textContent()) === "Is this ready for review?",
     "Conversation shows a colleague's comment without its hidden HTML comment, and skips bots and bot-named accounts");
   check(await sb.locator(".cv-body strong").textContent() === "ready", "a comment's Markdown is rendered");
-  check((await sb.locator(".sb-empty").textContent()).includes("Nothing to do"), "a comment isn't a next step");
+  await sb.locator('datalist option[value="ana"]').waitFor({ state: "attached" });
+  const candidates = await sb.locator("datalist option").evaluateAll((os) => os.map((o) => o.value));
+  check(candidates.includes("jm") && candidates.includes("raj") && !candidates.includes("me"),
+    "Mark ready offers people who review your PRs and GitHub's suggestions as reviewers, not you");
   await sb.locator("[data-cv-reply]").click();
   check(await sb.locator(".cv-item textarea").inputValue() === "@jm ", "Reply starts with an @mention");
   await sb.locator(".cv-item textarea").fill("@jm Yes, go ahead");
@@ -296,6 +300,14 @@ try {
     "once answered, Conversation reopens as one collapsed line");
   await sb.locator(".cv-toggle").click();
   check(await sb.locator(".cv-item").count() === 2, "expanding it shows the whole conversation");
+  const readyBtn = sb.locator('button.nc-run[data-pr-action="mark_ready"]');
+  await sb.locator(".nc-reviewer input").fill("@ana");
+  check(await readyBtn.textContent() === "Request review and mark ready", "naming a reviewer says the request goes out too");
+  const markedReady = page.waitForResponse((r) => r.url().includes("action=mark_ready"));
+  await readyBtn.click();
+  check(JSON.parse((await markedReady).request().postData()).payload.reviewers.join() === "ana", "Mark ready sends the reviewer you named");
+  await page.waitForFunction(() => !document.querySelector('.card.draft[data-key="o/r#104"]'));
+  check(await page.locator('.card[data-key="o/r#104"] .reviewers').innerHTML().then((h) => h.includes("ana")), "the card leaves draft with the reviewer requested");
   await page.keyboard.press("Escape");
 
   await page.locator('.card[data-key="o/r#105"] .card-meta').click();

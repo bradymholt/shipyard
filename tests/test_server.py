@@ -46,7 +46,7 @@ class FakeOrchestrator:
         self.calls.append(("rescan",))
         return {"ok": True}
 
-    def timeline(self, node_id):
+    def timeline(self, node_id, draft=False):
         return {"ok": True, "node": {"id": node_id}}
 
     def do_action(self, key, action, payload, card_id=None):

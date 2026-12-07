@@ -14,7 +14,7 @@ const drafts = new Map();       // unsent text (edited replies), by field id
 
 // Text you typed and haven't sent; a review's event choice and a session pick are not text.
 export const hasUnsentText = () => [...drafts].some(([field, value]) =>
-  !field.endsWith("-event") && !field.startsWith("pin-") && String(value || "").trim());
+  !field.endsWith("-event") && !field.endsWith("-reviewers") && !field.startsWith("pin-") && String(value || "").trim());
 
 const shownDiffs = new Set();   // proposals whose diff was shown; Apply fix waits for that
 
@@ -123,7 +123,8 @@ async function loadDetail(key) {
   detailCache.set(key, { updatedAt: pr.updatedAt, loading: true, data: cached?.data || null });
   let entry;
   try {
-    const { node } = await apiGet(`api/timeline?id=${encodeURIComponent(pr.id)}`);
+    const draft = pr.isDraft && !isReviewPr(pr) ? "&draft=1" : "";
+    const { node } = await apiGet(`api/timeline?id=${encodeURIComponent(pr.id)}${draft}`);
     entry = { updatedAt: pr.updatedAt, loading: false, data: node };
   } catch (err) {
     entry = { updatedAt: pr.updatedAt, loading: false, data: cached?.data || null, error: err.message };
@@ -441,8 +442,38 @@ function rerequestButton(reviewers, cardId, cls = "") {
   return `<button type="button" class="nc-run ${cls}" data-pr-action="rerequest_review" data-reviewers="${esc(reviewers.join(","))}"${done}>Re-request review</button>`;
 }
 
+// People who review your PRs in this repo come first, then GitHub's suggestions, then anyone assignable.
+function reviewerCandidates(pr) {
+  const repo = pr.repository?.nameWithOwner;
+  const counts = new Map();
+  for (const p of [...state.prs, ...state.merged]) {
+    if (p === pr || p.repository?.nameWithOwner !== repo) continue;
+    const logins = [...(p.latestReviews?.nodes || []).map((r) => r.author?.login),
+      ...(p.reviewRequests?.nodes || []).map((n) => n.requestedReviewer?.login)];
+    for (const login of new Set(logins)) if (login) counts.set(login, (counts.get(login) || 0) + 1);
+  }
+  const data = detailCache.get(prKey(pr))?.data;
+  const taken = new Set([state.viewer, ...(pr.reviewRequests?.nodes || []).map((n) => n.requestedReviewer?.login)]);
+  return [...new Set([...[...counts].sort((a, b) => b[1] - a[1]).map(([login]) => login),
+    ...(data?.suggestedReviewers || []).map((s) => s.reviewer?.login),
+    ...(data?.repository?.assignableUsers?.nodes || []).map((u) => u.login)])]
+    .filter((login) => login && !taken.has(login) && !isBot({ login }));
+}
+
+function reviewerPickerHtml(pr, field) {
+  const f = `${field}-reviewers`;
+  return `<label class="nc-reviewer">Request review from
+    <input type="text" list="${esc(f)}-list" data-field="${esc(f)}" value="${esc(drafts.get(f) || "")}" placeholder="Optional: login or org/team" autocomplete="off" spellcheck="false"></label>
+    <datalist id="${esc(f)}-list">${reviewerCandidates(pr).map((l) => `<option value="${esc(l)}"></option>`).join("")}</datalist>`;
+}
+
+const readyLabel = (picked) => (picked ? "Request review and mark ready" : "Mark ready");
+
+const pickedReviewers = (text) => (text || "").split(/[\s,]+/).map((r) => r.replace(/^@/, "")).filter(Boolean)
+  .map((r) => (r.includes("/") ? `team:${r.split("/").pop()}` : r));
+
 // With no card from the server, the chip still implies the buttons that fit it.
-function derivedCardHtml(pr, chip) {
+function derivedCardHtml(pr, chip, first = true) {
   if (!chip) return "";
   const key = prKey(pr);
   const field = `d-${key}-${chip.kind}`;
@@ -454,6 +485,9 @@ function derivedCardHtml(pr, chip) {
     const names = [...new Set(chip.runs.map((r) => r.name).filter(Boolean))].join(", ");
     body = `GitHub won't run this fork's workflows until a maintainer approves them${names ? `: ${esc(names)}` : ""}. Until then the PR has no checks, and auto-merge waits.`;
     actionsHtml = `<button type="button" class="nc-run primary" data-pr-action="approve_workflows" data-runs="${esc(chip.runs.map((r) => r.id).join(","))}">Approve workflows</button>`;
+  } else if (chip.kind === "mark_ready") {
+    body = "This is a draft. When it's done, mark it ready for review. To ask someone specific, name them and the request goes out first.";
+    actionsHtml = reviewerPickerHtml(pr, field) + run("mark_ready", readyLabel(pickedReviewers(drafts.get(`${field}-reviewers`)).length), "primary");
   } else if (chip.kind === "merge") {
     body = "Approved and checks are green.";
     actionsHtml = run("merge", "Merge", "primary") + (pr.viewerCanEnableAutoMerge ? run("enable_auto_merge", "Enable auto-merge") : "");
@@ -509,7 +543,7 @@ function derivedCardHtml(pr, chip) {
   }
   const x = chip.kind === "address_feedback" && chip.approval
     ? `<button type="button" class="sb-close nc-x" data-dismiss-approval="${esc(key)}" title="Dismiss until they say something new" aria-label="Dismiss">${CLOSE_ICON}</button>` : "";
-  return `<div class="next-card first"><div class="nc-head">${esc(chip.label)}${x}</div><p class="nc-reason">${esc(body)}</p>
+  return `<div class="next-card${first ? " first" : ""}"><div class="nc-head">${esc(chip.label)}${x}</div><p class="nc-reason">${esc(body)}</p>
     <div class="nc-actions">${actionsHtml}</div>${chip.kind === "review" ? suggestHtml("pre_review") : ""}</div>`;
 }
 
@@ -522,7 +556,11 @@ function nextSection(pr) {
   // Approving a fork's workflows unblocks its checks, so it leads even when a pass left a card.
   const gate = cards.length && open ? serverSteps(pr).find((s) => s.kind === "approve_workflows") : null;
   let html = (gate ? derivedCardHtml(pr, gate) : "") + cards.map((c, i) => serverCardHtml(pr, c, i === 0 && !gate)).join("");
-  if (!html && cp) html = derivedCardHtml(pr, serverSteps(pr)[0] || (cp.chip?.kind !== "snoozed" ? cp.chip : null));
+  let derived = null;
+  if (!html && cp) html = derivedCardHtml(pr, derived = serverSteps(pr)[0] || (cp.chip?.kind !== "snoozed" ? cp.chip : null));
+  // Marking ready is the only way out of draft here, so its card shows even behind another step.
+  const ready = open ? serverSteps(pr).find((s) => s.kind === "mark_ready") : null;
+  if (ready && ready !== derived) html += derivedCardHtml(pr, ready, !html);
   if (!html) {
     html = !cp && open
       ? `<div class="sb-empty">Shipyard follows PRs you opened, were asked to review, or reviewed. This one isn't among them${state.serverState ? "" : " yet"}.</div>`
@@ -681,6 +719,8 @@ const fieldValue = (field) => {
 $("#sidebar").addEventListener("input", (e) => {
   const field = e.target.dataset?.field;
   if (field) drafts.set(field, e.target.value);
+  const ready = field?.endsWith("-reviewers") && $("#sidebar").querySelector(`[data-pr-action="mark_ready"][data-field="${CSS.escape(field.slice(0, -"-reviewers".length))}"]`);
+  if (ready) ready.textContent = readyLabel(pickedReviewers(e.target.value).length);
 });
 
 $("#sidebar").addEventListener("change", async (e) => {
@@ -790,6 +830,7 @@ $("#sidebar").addEventListener("click", async (e) => {
     if (btn.dataset.reviewers) payload.reviewers = btn.dataset.reviewers.split(",");
     if (btn.dataset.runs) payload.runs = btn.dataset.runs.split(",");
     if (btn.dataset.method) payload.method = btn.dataset.method;
+    if (action === "mark_ready" && field) payload.reviewers = pickedReviewers(fieldValue(`${field}-reviewers`));
     const cp = pr && serverPr(pr);
     const cards = cp?.cards;
     const card = (cards || []).find((c) => String(c.id) === (btn.dataset.card || btn.dataset.doneCard));
@@ -799,7 +840,10 @@ $("#sidebar").addEventListener("click", async (e) => {
     if (pr) {
       if (action === "rerequest_review") markRequested(pr, payload.reviewers || card?.payload?.reviewers);
       if (reviewState) markReviewed(pr, reviewState);
-      if (action === "mark_ready") pr.isDraft = false;
+      if (action === "mark_ready") {
+        pr.isDraft = false;
+        markRequested(pr, payload.reviewers);
+      }
       if (action === "merge") markMerged(pr);
       if (action === "enable_auto_merge") pr.autoMergeRequest = { enabledAt: new Date().toISOString() };
       if (action === "approve_workflows" && cp) cp.steps = (cp.steps || []).filter((s) => s.kind !== "approve_workflows");
@@ -829,6 +873,7 @@ $("#sidebar").addEventListener("click", async (e) => {
       if (data?.queued) return;
       if (data?.warning) showError(data.warning, "Not merged");
       if (field) drafts.delete(field);
+      if (action === "mark_ready") drafts.delete(`${field}-reviewers`);
       if (!finishing) dropCard();
       if (data?.merged === "merged" && pr) markMerged(pr);
       if (data?.merged === "auto_merge" && pr) pr.autoMergeRequest = { enabledAt: new Date().toISOString() };

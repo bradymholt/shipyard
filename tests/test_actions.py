@@ -116,6 +116,12 @@ class Actions(unittest.TestCase):
         actions.run(gh, "rerequest_review", snap(), {"reviewers": ["jm", "team:web"]})
         self.assertEqual(gh.calls[-1][2], {"reviewers": ["jm"], "team_reviewers": ["web"]})
 
+    def test_mark_ready_requests_reviewers_first(self):
+        gh = RecordingGitHub()
+        actions.run(gh, "mark_ready", snap(), {"reviewers": ["jm"]})
+        self.assertEqual(gh.calls[0][2], {"reviewers": ["jm"], "team_reviewers": []})
+        self.assertIn("markPullRequestReadyForReview", gh.calls[1][1])
+
     def test_rerun_only_failed_actions_runs(self):
         gh = RecordingGitHub()
         s = snap(ci="FAILURE", contexts=[check_run("a", "FAILURE", run=3), check_run("b", "FAILURE", job=12, run=3)])

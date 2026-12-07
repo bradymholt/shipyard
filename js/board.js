@@ -377,9 +377,6 @@ function prCard(pr, parent, showAutoMerge = false, reviewMode = false) {
     ? `<span class="comments${unread ? " unread" : ""}" title="${pr.comments.totalCount} comments${unread ? ", new since you last looked" : ""}">${ICONS.comment}${pr.comments.totalCount || ""}</span>`
     : "";
   const draft = pr.isDraft && reviewMode ? '<span class="draft-pill">Draft</span>' : "";
-  const markReady = pr.isDraft && !reviewMode
-    ? `<button type="button" class="am-toggle off draft-toggle" data-pr="${esc(pr.id)}" title="Draft. Click to mark it ready for review.">Mark ready</button>`
-    : "";
   const labels = (pr.labels?.nodes || [])
     .map((l) => `<span class="label-pill" style="${labelColors(l.color)}">${esc(l.name)}</span>`)
     .join("");
@@ -415,7 +412,6 @@ function prCard(pr, parent, showAutoMerge = false, reviewMode = false) {
         ${authorReplied}
         ${pendingReview}
         ${basedOn}
-        ${markReady}
         ${showAutoMerge ? autoMergeChip(pr) : ""}
         ${worktreeLinks(pr)}
       </div>
@@ -656,16 +652,14 @@ listBody.addEventListener("click", async (e) => {
     }, "Can't open in main clone");
   }
 
-  const toggle = e.target.closest("button.draft-toggle, button.am-toggle");
+  const toggle = e.target.closest("button.am-toggle");
   const togglePr = toggle && state.prs.find((p) => p.id === toggle.dataset.pr);
   if (!togglePr) return;
-  const ready = toggle.classList.contains("draft-toggle");
-  const action = ready ? "mark_ready" : toggle.dataset.action === "enable" ? "enable_auto_merge" : "disable_auto_merge";
+  const action = toggle.dataset.action === "enable" ? "enable_auto_merge" : "disable_auto_merge";
   if (togglesInFlight.has(togglePr.id)) return;
   togglesInFlight.add(togglePr.id);
   // Show the change now; a refusal puts back what the server last pushed.
-  if (ready) togglePr.isDraft = false;
-  else if (action === "enable_auto_merge") {
+  if (action === "enable_auto_merge") {
     Object.assign(togglePr, { autoMergeRequest: { enabledAt: new Date().toISOString() }, viewerCanDisableAutoMerge: true });
   } else Object.assign(togglePr, { autoMergeRequest: null, viewerCanEnableAutoMerge: true });
   render();
@@ -674,7 +668,7 @@ listBody.addEventListener("click", async (e) => {
     markSeen(togglePr);
   } catch (err) {
     applyServerPrs();
-    showError(err.message, `${ready ? "Couldn't mark it ready" : "Couldn't change auto-merge"} on ${prKey(togglePr)}`);
+    showError(err.message, `Couldn't change auto-merge on ${prKey(togglePr)}`);
   } finally {
     togglesInFlight.delete(togglePr.id);
   }

@@ -192,9 +192,12 @@ def update_branch(gh, snap, payload, ctx):
 
 
 def mark_ready(gh, snap, payload, ctx):
+    reviewers = payload.get("reviewers") or []
+    if reviewers:
+        gh.rest("POST", f"{_pulls(snap)}/requested_reviewers", _reviewer_lists(reviewers))
     gh.graphql("mutation($id: ID!) { markPullRequestReadyForReview(input: {pullRequestId: $id}) "
                "{ clientMutationId } }", {"id": snap["id"]})
-    return "marked ready for review"
+    return f"requested review from {', '.join(reviewers)} and marked ready" if reviewers else "marked ready for review"
 
 
 def _text(payload):

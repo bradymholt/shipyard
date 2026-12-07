@@ -230,6 +230,9 @@ def next_steps(snap, rules, cards=(), now=None):
     waiting = _required_checks_step(snap, now or datetime.now(timezone.utc))
     if waiting:
         out.append(waiting)
+    if snap.get("draft") and rules.get("mark_ready"):
+        out.append({"kind": "mark_ready", "label": "Mark ready", "tone": "gold", "optional": True,
+                    "title": "Draft: mark it ready for review when it's done"})
     if _mergeable(snap, rules):
         out.append(dict(MERGE_STEP))
     elif snap.get("merge_restricted") == "blocked" and _merge_ready(snap, rules):
