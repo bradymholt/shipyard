@@ -3,7 +3,7 @@ import { $, saveStoredSet, state, storedSet } from "./base.js";
 import { AGENT_ICONS, agoSpan, BACK_ICON, busy, CLOSE_ICON, DEFAULT_AGENT_ICON, esc, fmtCode, fmtMarkdown, GITHUB_ICON, LANE_CHEVRON, showError } from "./html.js";
 import { apiCall, apiGet, automationHeld, saveSetting, worktreeFor } from "./server.js";
 import { applyServerPrs, prKey } from "./data.js";
-import { agentName, serverPr, serverSteps, failingChecks, findPr, fromOthers, isBot, isReviewPr, markMerged, markSeen, markRequested, markReviewed, REVIEW_STATES, rollupState, stageOf } from "./prs.js";
+import { agentName, serverPr, serverSteps, failingChecks, findPr, fromOthers, isBot, isReviewPr, markChecksRunning, markMerged, markSeen, markRequested, markReviewed, REVIEW_STATES, rollupState, stageOf } from "./prs.js";
 import { agentUrl, ciLook, openAgent, openCheckoutButton, openInApp, render } from "./board.js";
 
 // One component whose sections appear when the server is connected, like the
@@ -44,6 +44,14 @@ const FINISHING = {
   rerequest_review: "re-request review", nudge: "post the nudge", mark_ready: "mark it ready",
 };
 const inFlight = new Set();
+
+// The steps an action takes care of, gone from the page the moment it's pressed.
+const STEPS_SETTLED = {
+  rerun_checks: ["fix_ci"], apply_fix: ["fix_ci"], restart_runs: ["restart_runs", "required_checks"],
+  update_branch: ["update_branch"], approve_workflows: ["approve_workflows"], mark_ready: ["mark_ready"],
+  rerequest_review: ["rerequest_review", "ask_approval"],
+};
+const CHECKS_RESTART = new Set(["rerun_checks", "apply_fix", "restart_runs"]);
 
 // Actions that put words in front of someone show the full text, editable, before they post.
 const TEXT_ACTIONS = new Set(["post_reply", "comment_unresolved", "submit_review", "nudge", "approve", "edit_draft_comment",
@@ -101,7 +109,7 @@ export function closeSidebar() {
   render();
 }
 
-// Show a draft edit now, then read the draft again; editing a pending review doesn't change the PR's updatedAt.
+// Show a draft edit now; rereadDraft reads it again, since editing a pending review doesn't change the PR's updatedAt.
 function updateDraft(key, action, payload) {
   const cached = detailCache.get(key);
   if (action === "submit_draft_review" && cached?.data?.pendingReviews) cached.data.pendingReviews.nodes = [];
@@ -110,6 +118,10 @@ function updateDraft(key, action, payload) {
     if (action === "delete_draft_comment") review.comments.nodes = nodes.filter((c) => c.id !== payload.comment_id);
     else for (const c of nodes) if (c.id === payload.comment_id) c.body = payload.body;
   }
+}
+
+function rereadDraft(key) {
+  const cached = detailCache.get(key);
   if (cached && !cached.loading) cached.updatedAt = null;
   loadDetail(key);
 }
@@ -653,9 +665,7 @@ function noteReply(key, commentId, body) {
     const thread = (cached.data.reviewThreads?.nodes || []).find((t) => t.comments?.nodes?.some((c) => c.id === commentId));
     (thread ? thread.comments : cached.data.conversation).nodes.push({ id: `local-${Date.now()}`, body,
       createdAt: new Date().toISOString(), author: { __typename: "User", login: state.viewer } });
-    if (!cached.loading) cached.updatedAt = null;
   }
-  loadDetail(key);
 }
 
 const AUTO_BY = { review: "Set by the pre-review", you: "Set by you" };
@@ -711,6 +721,26 @@ export function renderSidebar() {
 }
 
 // Run a server request from a button, showing progress on it and any error in a dialog.
+// A dismissed or undone card leaves at once, and comes back if the server refuses.
+function dropThen(pr, id, url, title) {
+  const cp = pr && serverPr(pr);
+  const before = cp && { cards: cp.cards, handled: cp.handled };
+  if (cp) {
+    cp.cards = (cp.cards || []).filter((c) => String(c.id) !== id);
+    cp.handled = (cp.handled || []).filter((c) => String(c.id) !== id);
+    render();
+  }
+  return busy(null, async () => {
+    try {
+      await apiCall(url);
+    } catch (err) {
+      if (cp) Object.assign(cp, before);
+      render();
+      throw err;
+    }
+  }, title);
+}
+
 const fieldValue = (field) => {
   const el = $("#sidebar").querySelector(`[data-field="${CSS.escape(field)}"]`);
   return el ? el.value : drafts.get(field);
@@ -808,9 +838,9 @@ $("#sidebar").addEventListener("click", async (e) => {
     return renderSidebar();
   }
   if ((btn = t("[data-dismiss-approval]"))) return busy(btn, () => apiCall(`api/dismiss-approval?key=${encodeURIComponent(btn.dataset.dismissApproval)}`));
-  if ((btn = t("[data-dismiss]"))) return busy(btn, () => apiCall(`api/dismiss?card=${btn.dataset.dismiss}`));
+  if ((btn = t("[data-dismiss]"))) return dropThen(pr, btn.dataset.dismiss, `api/dismiss?card=${btn.dataset.dismiss}`);
   if ((btn = t("[data-cancel-wait]"))) return busy(btn, () => apiCall(`api/cancel-wait?card=${btn.dataset.cancelWait}`));
-  if ((btn = t("[data-undo]"))) return busy(btn, () => apiCall(`api/undo?card=${btn.dataset.undo}`), "Couldn't undo");
+  if ((btn = t("[data-undo]"))) return dropThen(pr, btn.dataset.undo, `api/undo?card=${btn.dataset.undo}`, "Couldn't undo");
   if ((btn = t("button.nc-run"))) {
     // A button that throws away writing asks once more, on itself.
     if (btn.dataset.confirm && !btn.dataset.armed) {
@@ -820,6 +850,8 @@ $("#sidebar").addEventListener("click", async (e) => {
       return;
     }
     const action = btn.dataset.action || btn.dataset.prAction;
+    const finishing = FINISHING[action] && key;
+    if (finishing && inFlight.has(key)) return;
     const field = btn.dataset.field;
     const payload = {};
     if (field && TEXT_ACTIONS.has(action)) payload.body = fieldValue(field) || "";
@@ -836,30 +868,35 @@ $("#sidebar").addEventListener("click", async (e) => {
     const card = (cards || []).find((c) => String(c.id) === (btn.dataset.card || btn.dataset.doneCard));
     const reviewState = REVIEW_STATES[action === "submit_review" || action === "submit_draft_review" ? payload.event : action];
     // GitHub's data catches up in a second or two; show the result now.
-    const before = cp && { cards: cp.cards, steps: cp.steps, ownerReview: cp.ownerReview };
+    const before = cp && { cards: cp.cards, steps: cp.steps, ownerReview: cp.ownerReview, chip: cp.chip };
+    const settled = STEPS_SETTLED[action];
+    if (cp && settled) cp.steps = (cp.steps || []).filter((s) => !settled.includes(s.kind));
+    if (cp && action === "nudge" && cp.chip?.kind === "nudge") cp.chip = null;
     if (pr) {
       if (action === "rerequest_review") markRequested(pr, payload.reviewers || card?.payload?.reviewers);
       if (reviewState) markReviewed(pr, reviewState);
       if (action === "mark_ready") {
         pr.isDraft = false;
         markRequested(pr, payload.reviewers);
-        if (cp) cp.steps = (cp.steps || []).filter((s) => s.kind !== "mark_ready");
       }
       if (action === "merge") markMerged(pr);
       if (action === "enable_auto_merge") pr.autoMergeRequest = { enabledAt: new Date().toISOString() };
-      if (action === "approve_workflows" && cp) cp.steps = (cp.steps || []).filter((s) => s.kind !== "approve_workflows");
+      if (CHECKS_RESTART.has(action)) markChecksRunning(pr);
     }
-    const dropCard = () => { if (card) cp.cards = cards.filter((c) => c !== card); };
-    const finishing = FINISHING[action] && key;
+    const replyTo = btn.dataset.replyTo;
+    const touchesDetail = replyTo || action.endsWith("draft_comment") || action === "submit_draft_review";
+    const cached = touchesDetail && detailCache.get(key);
+    const detailBefore = cached?.data && structuredClone(cached.data);
+    if (replyTo) noteReply(key, replyTo, payload.body);
+    if (action === "edit_draft_comment" || action === "delete_draft_comment" || action === "submit_draft_review") updateDraft(key, action, payload);
+    if (card) cp.cards = cards.filter((c) => c !== card);
     if (finishing) {
-      if (inFlight.has(key)) return;
       inFlight.add(key);
-      dropCard();
       closeSidebar();
     } else render();
     const title = finishing ? `Couldn't ${FINISHING[action]} on ${key}` : undefined;
     const reopen = finishing ? { label: "Reopen", run: () => openSidebar(key) } : null;
-    return busy(finishing ? null : btn, async () => {
+    return busy(null, async () => {
       let data;
       try {
         data = btn.dataset.prAction
@@ -867,6 +904,8 @@ $("#sidebar").addEventListener("click", async (e) => {
           : await apiCall(`api/card-action?card=${btn.dataset.card}&index=${btn.dataset.index}`, { payload });
       } catch (err) {
         if (cp) Object.assign(cp, before);
+        if (replyTo) { answered.delete(replyTo); replying.add(replyTo); }
+        if (detailBefore) cached.data = detailBefore;
         applyServerPrs();
         render();
         throw err;
@@ -875,11 +914,9 @@ $("#sidebar").addEventListener("click", async (e) => {
       if (data?.warning) showError(data.warning, "Not merged");
       if (field) drafts.delete(field);
       if (action === "mark_ready") drafts.delete(`${field}-reviewers`);
-      if (!finishing) dropCard();
       if (data?.merged === "merged" && pr) markMerged(pr);
       if (data?.merged === "auto_merge" && pr) pr.autoMergeRequest = { enabledAt: new Date().toISOString() };
-      if (btn.dataset.replyTo) noteReply(key, btn.dataset.replyTo, payload.body);
-      if (action === "edit_draft_comment" || action === "delete_draft_comment" || action === "submit_draft_review") updateDraft(key, action, payload);
+      if (touchesDetail) rereadDraft(key);
       if (action === "submit_draft_review") {
         drafts.delete(`${field}-event`);
         if (pr?.pendingReviews) pr.pendingReviews.nodes = pr.pendingReviews.nodes.filter((r) => r.author?.login !== state.viewer);
