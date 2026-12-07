@@ -38,10 +38,29 @@ class GitError(RuntimeError):
     pass
 
 
+# The server runs unattended, so an SSH agent that asks for approval (1Password) can refuse
+# it; reach GitHub over HTTPS with the gh token instead.
+NETWORK_COMMANDS = {"fetch", "pull", "push", "ls-remote"}
+HTTPS_CONFIG = (
+    "-c", "url.https://github.com/.insteadOf=git@github.com:",
+    "-c", "url.https://github.com/.insteadOf=ssh://git@github.com/",
+    "-c", "url.https://github.com/.pushInsteadOf=git@github.com:",
+    "-c", "url.https://github.com/.pushInsteadOf=ssh://git@github.com/",
+    "-c", "credential.https://github.com.helper=",
+    "-c", "credential.https://github.com.helper=!gh auth git-credential",
+)
+
+
+def git_command(repo, *args):
+    if args and args[0] in NETWORK_COMMANDS:
+        return ["git", "-C", repo, *HTTPS_CONFIG, *args]
+    return ["git", "-C", repo, *args]
+
+
 def run_git(repo, *args, timeout=10):
     try:
-        return subprocess.run(["git", "-C", repo, *args],
-                              capture_output=True, text=True, timeout=timeout)
+        return subprocess.run(git_command(repo, *args), capture_output=True, text=True,
+                              timeout=timeout, env={**os.environ, "GIT_TERMINAL_PROMPT": "0"})
     except subprocess.TimeoutExpired as e:
         raise GitError(f"git {' '.join(args)} timed out after {e.timeout} seconds") from e
     except OSError as e:
