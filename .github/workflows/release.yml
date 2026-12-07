@@ -1,6 +1,8 @@
 name: Release
 
 on:
+  schedule:
+    - cron: "7 8 * * *"
   push:
     branches: [main]
     paths: [shipyard/__init__.py]
@@ -9,21 +11,38 @@ on:
 permissions:
   contents: write
 
+concurrency: release
+
 jobs:
   release:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
 
-      - name: Read version
+      - name: Bump the patch version if code changed since the last release
         id: version
         run: |
           version=$(sed -nE 's/^__version__ = "([^"]+)"$/\1/p' shipyard/__init__.py)
           test -n "$version"
+          if git rev-parse -q --verify "refs/tags/v$version" >/dev/null; then
+            if git diff --quiet "v$version" HEAD -- shipyard shipyard.py index.html app.css js; then
+              echo "Nothing to release since v$version"
+              exit 0
+            fi
+            IFS=. read -r major minor patch <<< "$version"
+            version="$major.$minor.$((patch + 1))"
+            sed -i -E "s/^__version__ = \".*\"$/__version__ = \"$version\"/" shipyard/__init__.py
+            git -c user.name="github-actions[bot]" -c user.email="41898282+github-actions[bot]@users.noreply.github.com" \
+              commit -am "Bump version to $version"
+            git push origin HEAD:main
+          fi
           echo "version=$version" >> "$GITHUB_OUTPUT"
           echo "tag=v$version" >> "$GITHUB_OUTPUT"
 
       - name: Tag and publish the release
+        if: steps.version.outputs.tag
         env:
           GH_TOKEN: ${{ github.token }}
           TAG: ${{ steps.version.outputs.tag }}
@@ -32,6 +51,5 @@ jobs:
           if gh release view "$TAG" >/dev/null 2>&1; then
             echo "$TAG is already released"
           else
-            gh release create "$TAG" --target "$GITHUB_SHA" --title "Shipyard $VERSION" --generate-notes
+            gh release create "$TAG" --target "$(git rev-parse HEAD)" --title "Shipyard $VERSION" --generate-notes
           fi
-
