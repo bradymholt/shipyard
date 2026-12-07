@@ -41,7 +41,7 @@ const ACTION_LABELS = {
 const FINISHING = {
   approve: "approve", submit_review: "submit the review", submit_draft_review: "submit the review",
   comment_unresolved: "post the comment", merge: "merge", enable_auto_merge: "turn on auto-merge",
-  rerequest_review: "re-request review", nudge: "post the nudge",
+  rerequest_review: "re-request review", nudge: "post the nudge", mark_ready: "mark it ready",
 };
 const inFlight = new Set();
 
@@ -843,6 +843,7 @@ $("#sidebar").addEventListener("click", async (e) => {
       if (action === "mark_ready") {
         pr.isDraft = false;
         markRequested(pr, payload.reviewers);
+        if (cp) cp.steps = (cp.steps || []).filter((s) => s.kind !== "mark_ready");
       }
       if (action === "merge") markMerged(pr);
       if (action === "enable_auto_merge") pr.autoMergeRequest = { enabledAt: new Date().toISOString() };
