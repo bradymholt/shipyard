@@ -101,17 +101,16 @@ If any of these is wrong, `script/link-brew` fixes it.
 
 ## Releasing
 
-A release is a PR that bumps `__version__` in `shipyard/__init__.py` (patch for fixes, minor
-for features). Merging it runs `.github/workflows/release.yml`, which tags `vX.Y.Z`, publishes a
-GitHub release with generated notes. Once a day, a workflow in `bradymholt/homebrew-tap` points
-`Formula/shipyard.rb` at the latest release if it's behind; run it from that repo's Actions tab
-to update sooner. If a step fails, re-run the workflow from the Actions tab; each step skips
-what is already done.
+Releases are automatic. Once a day, `.github/workflows/release.yml` checks whether the server or
+page code changed since the last tag; if it did, it bumps the patch in `__version__`
+(`shipyard/__init__.py`), pushes that to `main`, tags `vX.Y.Z`, and publishes a GitHub release
+with generated notes. An hour later, a workflow in `bradymholt/homebrew-tap` points
+`Formula/shipyard.rb` at the latest release. Either can be run sooner from its repo's Actions
+tab. A minor or major release is a PR that sets `__version__` by hand; merging it releases at
+once.
 
-Don't bump the version unasked. After merging a fix or feature Homebrew users would notice,
-say that `main` has unreleased changes since the last tag (`git describe --tags --abbrev=0`)
-and offer to release. A release doesn't change the maintainer's machine, which is pinned and
-linked. A change to the formula alone (dependencies, the wrapper) goes straight to the tap
+Don't bump the version unasked, and don't offer to release after a merge. A release doesn't
+change the maintainer's machine, which is pinned and linked. A change to the formula alone (dependencies, the wrapper) goes straight to the tap
 with a `revision` bump; the tap's workflow drops `revision` at the next version.
 
 ## Design system
