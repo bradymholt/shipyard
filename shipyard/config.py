@@ -92,6 +92,7 @@ RULE_DEFAULTS = {
     "address_feedback": True,
     "resolve_conflicts": True,
     "update_stack": True,
+    "mark_ready": True,
     "fix_ci": True,
     "merge": True,
     "review": True,

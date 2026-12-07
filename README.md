@@ -193,6 +193,7 @@ Most rules gate one next step. Set a rule to `false` to drop its step and any pa
 | `address_feedback` | Address feedback when a reviewer is waiting on you; Reply to approval when an approval asks for something | |
 | `rerequest_review` | Re-request review once you've pushed or replied after feedback | |
 | `resolve_conflicts` | Resolve conflicts when your PR conflicts with its base | |
+| `mark_ready` | Mark a draft ready for review, optionally requesting a reviewer first | |
 | `update_stack` | Update from a stacked parent whose branch has commits yours doesn't: merge or rebase on GitHub | |
 | `fix_ci` | Fix CI when checks fail | |
 | `queue_rerun` | A re-run pressed while the workflow run is still going waits for it to finish, since GitHub can't re-run jobs until then | |
