@@ -329,6 +329,7 @@ def main():
     mock.patch.dict(config.RULE_DEFAULTS["passes"], pre_review="auto").start()
     comp = Orchestrator(validate_config({"rules": {"passes": {"feedback": "auto"}}, "auto": {"rerun_checks": False}}), [str(tmp / "dev")], tmp / "demo.db", github=gh,
                      config_path=tmp / "shipyard.config.json")
+    comp.poller.block_grace = 0
     comp.poll_once()
     lookups.update(state="MERGED", reviewDecision="APPROVED", updatedAt=ago(minutes=10), mergedAt=ago(minutes=10),
                    latestReviews={"nodes": [{"databaseId": 98, "state": "APPROVED", "submittedAt": ago(minutes=10),

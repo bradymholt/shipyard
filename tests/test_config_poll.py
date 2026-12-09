@@ -243,11 +243,38 @@ class PollerTest(unittest.TestCase):
         full = pr_node(1, decision="APPROVED", merge_state="BLOCKED")
         gh = FakeGitHub({"author:@me": [light]}, {light["id"]: full})
         poller = Poller(gh)
+        poller.block_grace = 0
         _, snaps, open_ids = poller.poll(set())
         self.assertEqual([s["ci"] for s in snaps], ["EXPECTED"])
         full["mergeStateStatus"] = "CLEAN"
         _, snaps, _ = poller.poll(open_ids)
         self.assertEqual([s["ci"] for s in snaps], ["SUCCESS"])
+        _, snaps, _ = poller.poll(open_ids)
+        self.assertEqual(snaps, [])
+
+    def test_a_block_shows_only_once_it_holds_past_the_grace(self):
+        light = pr_node(1, decision="APPROVED")
+        full = pr_node(1, decision="APPROVED", merge_state="BLOCKED")
+        now = [0]
+        poller = Poller(FakeGitHub({"author:@me": [light]}, {light["id"]: full}), clock=lambda: now[0])
+        _, snaps, open_ids = poller.poll(set())
+        self.assertEqual([(s["ci"], s["merge_restricted"]) for s in snaps], [("SUCCESS", None)])
+        now[0] = 200
+        _, snaps, _ = poller.poll(open_ids)
+        self.assertEqual([s["ci"] for s in snaps], ["EXPECTED"])
+
+    def test_a_block_that_clears_within_the_grace_never_shows(self):
+        light = pr_node(1, decision="APPROVED")
+        full = pr_node(1, decision="APPROVED", merge_state="BLOCKED")
+        now = [0]
+        poller = Poller(FakeGitHub({"author:@me": [light]}, {light["id"]: full}), clock=lambda: now[0])
+        _, snaps, open_ids = poller.poll(set())
+        self.assertEqual([s["ci"] for s in snaps], ["SUCCESS"])
+        full["mergeStateStatus"] = "CLEAN"
+        now[0] = 60
+        _, snaps, _ = poller.poll(open_ids)
+        self.assertEqual([s["ci"] for s in snaps], ["SUCCESS"])
+        now[0] = 200
         _, snaps, _ = poller.poll(open_ids)
         self.assertEqual(snaps, [])
 

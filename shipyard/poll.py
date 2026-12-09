@@ -7,6 +7,7 @@ import concurrent.futures
 from datetime import datetime, timedelta, timezone
 import hashlib
 from pathlib import Path
+import time
 
 from .config import view_targets
 
@@ -345,6 +346,10 @@ def pr_ci(node, rollup):
     return state
 
 
+def unexplained_block(node):
+    return merge_restricted(node) == "blocked" or pr_ci(node, last_commit(node).get("statusCheckRollup")) == "EXPECTED"
+
+
 def queued_runs(commit):
     """The latest queued run of each workflow; one event can queue a workflow several times."""
     latest = {}
@@ -495,9 +500,16 @@ def insight_row(n):
             "author": author.get("login"), "bot": author.get("__typename") == "Bot",
             "reviews": reviews}
 
+# GitHub briefly reports BLOCKED while it recomputes a PR's merge state, as when its base moves.
+BLOCK_GRACE_SECONDS = 150
+
+
 class Poller:
-    def __init__(self, github):
+    def __init__(self, github, clock=time.monotonic):
         self.github = github
+        self.clock = clock
+        self.block_grace = BLOCK_GRACE_SECONDS
+        self.blocked_since = {}
         self.signatures = {}  # PR node id -> last light signature
         self.owner_types = {}  # login -> "org" | "user"
         self.lists = {}  # PR node id -> names of the SEARCHES it was on in the last poll
@@ -603,7 +615,18 @@ class Poller:
         batches = [ids[i:i + DETAIL_BATCH] for i in range(0, len(ids), DETAIL_BATCH)]
         with concurrent.futures.ThreadPoolExecutor(max_workers=4) as pool:
             pages = list(pool.map(lambda b: self.github.graphql(DETAIL_QUERY, {"ids": b}), batches))
-        return [snapshot(n, viewer) for data in pages for n in data["nodes"] if n and n.get("number")]
+        return [snapshot(self.hold_fresh_block(n), viewer) for data in pages for n in data["nodes"]
+                if n and n.get("number")]
+
+    def hold_fresh_block(self, node):
+        """The node as read, or as not yet blocked while a block nothing explains is newer than the grace."""
+        if not unexplained_block(node):
+            self.blocked_since.pop(node["id"], None)
+            return node
+        since = self.blocked_since.setdefault(node["id"], self.clock())
+        if self.clock() - since >= self.block_grace:
+            return node
+        return {**node, "mergeStateStatus": "UNKNOWN"}
 
     def poll(self, known_open):
         """(viewer, changed snapshots, ids still open). `known_open` is the set of node
@@ -622,7 +645,9 @@ class Poller:
         snaps = self.details(changed + gone, viewer) if viewer else []
         # A read can come back empty, or say blocked when search says clear; the signature
         # wouldn't move when the block lifts, so such a PR keeps none and is read again.
-        settled = {s["id"] for s in snaps if s["id"] in light
+        held = {s["id"] for s in snaps if s["id"] in self.blocked_since
+                and s["ci"] != "EXPECTED" and not s["merge_restricted"]}
+        settled = {s["id"] for s in snaps if s["id"] in light and s["id"] not in held
                    and (light[s["id"]].get("mergeStateStatus") == "BLOCKED"
                         or (s["ci"] != "EXPECTED" and not s["merge_restricted"]))}
         for i in changed:
