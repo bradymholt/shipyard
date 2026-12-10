@@ -81,7 +81,6 @@ function suggestHtml(name) {
 }
 
 const MERGE_ON_APPROVE_KEY = "ghpr.mergeOnApprove";
-const DESCRIPTION_OPEN_KEY = "ghpr.descriptionOpen";
 const mergeOnApprove = () => localStorage.getItem(MERGE_ON_APPROVE_KEY) === "1";
 
 const RUN_LABELS = { feedback: "Plan the response", ci_failed: "Diagnose CI", pre_review: "Run pre-review", re_review: "Run re-review" };
@@ -672,18 +671,6 @@ function noteReply(key, commentId, body) {
   }
 }
 
-function descriptionOpen() {
-  try { return localStorage.getItem(DESCRIPTION_OPEN_KEY) !== "0"; } catch { return true; }
-}
-
-function descriptionSection(pr) {
-  const body = (detailCache.get(prKey(pr))?.data?.body || "").replace(/<!--[\s\S]*?-->/g, "").trim();
-  if (!body) return "";
-  const open = descriptionOpen();
-  return `<div class="sb-section"><button type="button" class="sb-h cv-toggle${open ? "" : " collapsed"}" data-description-toggle
-    aria-expanded="${open}">${LANE_CHEVRON}Description</button>${open ? `<div class="cv-body">${fmtMarkdown(body)}</div>` : ""}</div>`;
-}
-
 const AUTO_BY = { review: "Set by the pre-review", you: "Set by you" };
 
 // The checkbox, with why it's set: on hover when that's just history, in view when it changes what happens.
@@ -717,7 +704,7 @@ export function renderSidebar() {
   }
   loadDetail(sidebarKey);
   markSeen(pr);
-  const html = sidebarHeader(pr) + nextSection(pr) + autoApproveSection(pr) + descriptionSection(pr) + conversationSection(pr);
+  const html = sidebarHeader(pr) + nextSection(pr) + autoApproveSection(pr) + conversationSection(pr);
   if (html === lastSidebarHtml) return;
   // Re-rendering on every pushed update must not eat what you're typing.
   const active = document.activeElement;
@@ -849,10 +836,6 @@ $("#sidebar").addEventListener("click", async (e) => {
     return renderSidebar();
   }
   if ((btn = t("[data-cv-more]"))) { longOpen.add(btn.dataset.cvMore); return renderSidebar(); }
-  if ((btn = t("[data-description-toggle]"))) {
-    try { localStorage.setItem(DESCRIPTION_OPEN_KEY, descriptionOpen() ? "0" : "1"); } catch { /* storage unavailable */ }
-    return renderSidebar();
-  }
   if ((btn = t("[data-cv-earlier]"))) {
     const k = btn.dataset.cvEarlier;
     if (!earlierShown.delete(k)) earlierShown.add(k);

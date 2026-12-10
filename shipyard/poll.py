@@ -146,7 +146,6 @@ query($q: String!, $after: String) {
 # What the page's sidebar lists under Activity, read when it opens.
 TIMELINE_QUERY = """
 query($id: ID!, $draft: Boolean = false) { node(id: $id) { ... on PullRequest {
-  body
   suggestedReviewers @include(if: $draft) { reviewer { login } }
   repository @include(if: $draft) { assignableUsers(first: 100) { nodes { login } } }
   pendingReviews: reviews(first: 5, states: [PENDING]) { nodes { id body author { login }

@@ -221,13 +221,6 @@ try {
   check(Math.abs(lefts[0] - lefts[1]) < 1, "the header stays lined up with the board when the sidebar opens");
   check((await sb.locator(".sb-title").textContent()).includes("Add retry to the webhook sender"), "sidebar header shows the PR");
   check((await sb.locator(".sb-title a").getAttribute("href"))?.endsWith("/pull/101"), "the sidebar title links to the PR on GitHub");
-  const description = sb.locator(".sb-section:has([data-description-toggle])");
-  await description.locator(".cv-body").waitFor({ timeout: 5000 }).catch(() => {});
-  check((await description.locator(".cv-body").textContent().catch(() => "")) === "Does a thing.", "the sidebar shows the PR's description");
-  await description.locator("[data-description-toggle]").click();
-  check(await description.locator(".cv-body").count() === 0, "the description collapses");
-  await description.locator("[data-description-toggle]").click();
-  check(await description.locator(".cv-body").count() === 1, "and opens again");
   await page.locator('.card[data-key="o/r#106"] .card-meta').click();
   await sb.locator("[data-cv-earlier].cv-toggle").click();
   const typo = sb.locator('.cv-item:has(.cv-where)');
@@ -346,7 +339,7 @@ try {
 
   await page.locator('.card[data-key="o/r#104"] .card-meta').click();
   await page.waitForSelector("#sidebar .cv-item");
-  check((await sb.locator(".cv-item").count()) === 1 && (await sb.locator(".cv-item .cv-body").textContent()) === "Is this ready for review?",
+  check((await sb.locator(".cv-item").count()) === 1 && (await sb.locator(".cv-body").textContent()) === "Is this ready for review?",
     "Conversation shows a colleague's comment without its hidden HTML comment, and skips bots and bot-named accounts");
   check(await sb.locator(".cv-item .cv-body strong").textContent() === "ready", "a comment's Markdown is rendered");
   const images = await page.evaluate(async () => {
@@ -370,10 +363,10 @@ try {
     "your reply shows under the comment, marked answered");
   await page.keyboard.press("Escape");
   await page.locator('.card[data-key="o/r#104"] .card-meta').click();
-  await sb.locator("[data-cv-earlier].cv-toggle.collapsed").waitFor();
-  check(await sb.locator(".cv-item").count() === 0 && (await sb.locator("[data-cv-earlier].cv-toggle").textContent()).includes("Conversation · 2"),
+  await sb.locator(".cv-toggle.collapsed").waitFor();
+  check(await sb.locator(".cv-item").count() === 0 && (await sb.locator(".cv-toggle").textContent()).includes("Conversation · 2"),
     "once answered, Conversation reopens as one collapsed line");
-  await sb.locator("[data-cv-earlier].cv-toggle").click();
+  await sb.locator(".cv-toggle").click();
   check(await sb.locator(".cv-item").count() === 2, "expanding it shows the whole conversation");
   const readyBtn = sb.locator('button.nc-run[data-pr-action="mark_ready"]');
   await sb.locator(".nc-reviewer input").fill("@ana");
