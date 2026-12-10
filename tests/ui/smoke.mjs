@@ -228,6 +228,14 @@ try {
   check(await description.locator(".cv-body").count() === 0, "the description collapses");
   await description.locator("[data-description-toggle]").click();
   check(await description.locator(".cv-body").count() === 1, "and opens again");
+  await page.locator('.card[data-key="o/r#106"] .card-meta').click();
+  await sb.locator("[data-cv-earlier].cv-toggle").click();
+  const typo = sb.locator('.cv-item:has(.cv-where)');
+  check(await typo.locator(".cv-reply").count() === 1 && (await typo.locator(".cv-reply .cv-body").textContent()) === "reply"
+    && await typo.locator("[data-cv-reply]").count() === 0, "a review thread shows your reply under their comment");
+  if (shots) await page.screenshot({ path: `${shots}/sidebar-thread-reply.png` });
+  await page.keyboard.press("Escape");
+  await page.locator('.card[data-key="o/r#101"] .card-meta').click();
   check((await sb.locator(".next-card.first p").first().textContent()).includes("Rev questions the retry count"), "Next card shows the agent's judgment");
   check(await sb.locator(".next-card.first p code").first().textContent() === "MAX_RETRIES", "backticks in the agent's summary render as code");
   const opened = page.waitForResponse((r) => r.url().includes("/api/agent-session"));

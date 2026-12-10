@@ -208,7 +208,7 @@ def main():
     gh.put(pr_node(105, head="h105", branch="me/auth", requested=["jm"], requested_at={"jm": ago(hours=30)},
                    updated=ago(hours=30)), "author:@me")
     gh.put(pr_node(106, head="h106", branch="me/readme", decision="CHANGES_REQUESTED",
-                   reviews=[{"state": "CHANGES_REQUESTED", "author": "rev"}], threads=[{"body": "Typo", "author": "me"}]),
+                   reviews=[{"state": "CHANGES_REQUESTED", "author": "rev"}], threads=[{"body": "Typo", "author": "rev", "replies": ["me"]}]),
            "author:@me")
     gh.put(pr_node(107, head="h107", branch="me/typo", decision="CHANGES_REQUESTED",
                    reviews=[{"state": "COMMENTED", "author": "rev"}],
