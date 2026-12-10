@@ -155,8 +155,8 @@ def derive(prev, cur, image_sign_off=True, unasked=True):
             add("feedback", key=f":{','.join(ids)}" if ids else None, reviewers=reviewers)
         if (not first and prev.get("head") != cur.get("head") and
                 needs_changes(prev, image_sign_off)):
-            pending = set(cur.get("requested") or [])
-            reviewers = [r for r in requesters(cur, image_sign_off) if r not in pending]
+            skip = set(cur.get("requested") or []) | {r["author"] for r in cur.get("reviews") or [] if r.get("bot")}
+            reviewers = [r for r in requesters(cur, image_sign_off) if r not in skip]
             if reviewers:
                 add("pushed_after_feedback", reviewers=reviewers)
         failing = cur.get("ci") in FAILING
