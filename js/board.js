@@ -3,7 +3,7 @@ import { $, listBody, LS, narrowViewport, saveStoredSet, state, storedSet } from
 import { AGENT_ICONS, agoSpan, busy, DEFAULT_AGENT_ICON, EMPTY_ICON, esc, fmtCode, ICONS, labelColors, LANE_CHEVRON, LAUNCH_ICON, showError, timeAgo } from "./html.js";
 import { apiCall, apiJson, apiPost, getCurrentRepo, serverStatusHtml, worktreeFor } from "./server.js";
 import { applyServerPrs, fetchMergedPage, githubProblem, MERGED_INITIAL, MERGED_MAX_PAGES_PER_CLICK, MERGED_SEARCHES, MERGED_STEP, mergeMergedLists, ownerType, prKey, viewTargets } from "./data.js";
-import { agentName, awaitingReview, stackParents, ciOk, rollupState, serverPr, hasNewCommitsSinceReview, hasUnreadComment, changedFor, isReviewedMerge, isSnoozed, isUnseen, laneOf, markSeen, matchesFilter, needsYou, nextChip, reviewedMergedItems, reviewItem, reviewLaneOf, reviewRequestedForViewer, sortComparator } from "./prs.js";
+import { agentName, awaitingReview, stackParents, ciOk, findPr, rollupState, serverPr, hasNewCommitsSinceReview, hasUnreadComment, changedFor, isReviewedMerge, isSnoozed, isUnseen, laneOf, markSeen, matchesFilter, needsYou, nextChip, reviewedMergedItems, reviewItem, reviewLaneOf, reviewRequestedForViewer, sortComparator } from "./prs.js";
 import { insightsHtml, stackedPanels } from "./insights.js";
 import { maybeShowWelcome } from "./welcome.js";
 import { closeSidebar, openSidebar, PASS_LABELS, renderSidebar, sessionTarget, sidebarKey } from "./sidebar.js";
@@ -658,17 +658,26 @@ listBody.addEventListener("click", async (e) => {
   const action = toggle.dataset.action === "enable" ? "enable_auto_merge" : "disable_auto_merge";
   if (togglesInFlight.has(togglePr.id)) return;
   togglesInFlight.add(togglePr.id);
+  const key = prKey(togglePr);
+  const enabledAt = new Date().toISOString();
   // Show the change now; a refusal puts back what the server last pushed.
-  if (action === "enable_auto_merge") {
-    Object.assign(togglePr, { autoMergeRequest: { enabledAt: new Date().toISOString() }, viewerCanDisableAutoMerge: true });
-  } else Object.assign(togglePr, { autoMergeRequest: null, viewerCanEnableAutoMerge: true });
+  const edit = () => {
+    const pr = findPr(key);
+    if (!pr) return;
+    if (action === "enable_auto_merge") Object.assign(pr, { autoMergeRequest: { enabledAt }, viewerCanDisableAutoMerge: true });
+    else Object.assign(pr, { autoMergeRequest: null, viewerCanEnableAutoMerge: true });
+  };
+  edit();
+  state.inFlightEdits.add(edit);
   render();
   try {
-    await apiCall(`api/pr-action?key=${encodeURIComponent(prKey(togglePr))}&action=${action}`, { payload: {} });
-    markSeen(togglePr);
+    await apiCall(`api/pr-action?key=${encodeURIComponent(key)}&action=${action}`, { payload: {} });
+    state.inFlightEdits.delete(edit);
+    markSeen(findPr(key) || togglePr);
   } catch (err) {
+    state.inFlightEdits.delete(edit);
     applyServerPrs();
-    showError(err.message, `Couldn't change auto-merge on ${prKey(togglePr)}`);
+    showError(err.message, `Couldn't change auto-merge on ${key}`);
   } finally {
     togglesInFlight.delete(togglePr.id);
   }

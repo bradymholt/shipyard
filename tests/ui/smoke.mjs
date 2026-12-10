@@ -268,6 +268,14 @@ try {
   });
   await am.click();
   check(await am.evaluate((b) => b.classList.contains("on")), "Auto-merge turns on as soon as you click it");
+  const amPushed = page.evaluate(() => new Promise((resolve) => {
+    const before = window.__dashboard.state.serverState;
+    const wait = setInterval(() => { if (window.__dashboard.state.serverState !== before) { clearInterval(wait); resolve(true); } }, 50);
+    setTimeout(() => { clearInterval(wait); resolve(false); }, 5000);
+  }));
+  await page.evaluate(() => fetch("api/unpin?key=o%2Fr%23205", { method: "POST", headers: { "X-Shipyard-Token": window.__dashboard.state.sessionToken } }));
+  check(await amPushed && await am.evaluate((b) => b.classList.contains("on")),
+    "a server push while auto-merge is still turning on doesn't turn it back off");
   refuseAutoMerge();
   await page.waitForSelector("#error-dialog[open]", { timeout: 5000 }).catch(() => {});
   check(await am.evaluate((b) => b.classList.contains("off")), "auto-merge GitHub refused turns back off");
