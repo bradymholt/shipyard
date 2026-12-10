@@ -846,7 +846,15 @@ $("#sidebar").addEventListener("click", async (e) => {
   }
   if ((btn = t("[data-run-pass]"))) {
     const node = btn.dataset.node ? `&node=${encodeURIComponent(btn.dataset.node)}` : "";
-    return busy(btn, () => apiCall(`api/run-pass?key=${encodeURIComponent(key)}&pass=${encodeURIComponent(btn.dataset.runPass)}${node}`), `Couldn't ask ${agentName()}`);
+    const pass = btn.dataset.runPass;
+    const shown = new Set((serverPr(pr)?.cards || []).map((c) => c.id));
+    return changeThen(key, (pr, cp) => {
+      const replaced = (c) => shown.has(c.id) && c.pass === pass && (["offer", "error", "raw"].includes(c.kind) || pass === "new_session");
+      cp.cards = (cp.cards || []).filter((c) => !replaced(c));
+      if (cp.cards.some((c) => c.pass === pass && !shown.has(c.id))) return;
+      cp.cards.push({ id: `starting-${pass}`, kind: "running", pass });
+      cp.running = true;
+    }, `api/run-pass?key=${encodeURIComponent(key)}&pass=${encodeURIComponent(pass)}${node}`, undefined, `Couldn't ask ${agentName()}`);
   }
   if ((btn = t("[data-suggest-on]"))) {
     const { path, value } = SUGGESTIONS[btn.dataset.suggestOn];
@@ -857,7 +865,10 @@ $("#sidebar").addEventListener("click", async (e) => {
     lastSidebarHtml = "";
     return renderSidebar();
   }
-  if ((btn = t("[data-dismiss-approval]"))) return busy(btn, () => apiCall(`api/dismiss-approval?key=${encodeURIComponent(btn.dataset.dismissApproval)}`));
+  if ((btn = t("[data-dismiss-approval]"))) {
+    return changeThen(btn.dataset.dismissApproval, (pr, cp) => { cp.steps = (cp.steps || []).filter((s) => !s.approval); },
+      `api/dismiss-approval?key=${encodeURIComponent(btn.dataset.dismissApproval)}`);
+  }
   if ((btn = t("[data-dismiss]"))) return dropThen(pr, btn.dataset.dismiss, `api/dismiss?card=${btn.dataset.dismiss}`);
   if ((btn = t("[data-cancel-wait]"))) return busy(btn, () => apiCall(`api/cancel-wait?card=${btn.dataset.cancelWait}`));
   if ((btn = t("[data-undo]"))) {
