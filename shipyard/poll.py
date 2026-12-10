@@ -49,7 +49,7 @@ DETAIL_FIELDS = """
   viewerLatestReview { databaseId state submittedAt commit { oid } onBehalfOf(first: 1) { nodes { slug } } }
   reviewRequests(first: 20) { nodes { requestedReviewer {
     __typename ... on User { login avatarUrl } ... on Bot { login avatarUrl } ... on Team { slug name } } } }
-  latestReviews(first: 20) { nodes { databaseId state submittedAt body author { login avatarUrl } commit { oid } } }
+  latestReviews(first: 20) { nodes { databaseId state submittedAt body author { __typename login avatarUrl } commit { oid } } }
   latestOpinionatedReviews(first: 20) { nodes { state author { login } } }
   pendingReviews: reviews(first: 10, states: [PENDING]) { nodes { author { login } } }
   reviewThreads(first: 50) { nodes {
@@ -419,6 +419,7 @@ def snapshot(node, viewer):
         login = (r.get("author") or {}).get("login")
         if login and login != author:
             reviews.append({"id": r.get("databaseId"), "state": r.get("state"), "author": login,
+                            "bot": r["author"].get("__typename") == "Bot",
                             "submitted": r.get("submittedAt"), "body": (r.get("body") or "")[:2000],
                             "dismissed_from": dismissed_from.get(r.get("databaseId")),
                             "commit": (r.get("commit") or {}).get("oid")})

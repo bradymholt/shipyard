@@ -63,6 +63,15 @@ class DeriveMine(unittest.TestCase):
         resolved = snap(reviews=[review("COMMENTED", id=1)], threads=[{"body": "Nit", "resolved": True}])
         self.assertEqual(derive(snap(), resolved), [])
 
+    def test_a_bot_comment_review_is_feedback_only_while_its_thread_waits_on_you(self):
+        bot = dict(reviews=[review("COMMENTED", "claude", id=1, bot=True, body="2 optional suggestions", commit="old")],
+                   head="new")
+        self.assertEqual(rules.next_steps(snap(**bot), RULES), [])
+        open_thread = snap(threads=[{"body": "Nit", "author": "claude"}], **bot)
+        self.assertEqual([s["kind"] for s in rules.next_steps(open_thread, RULES)], ["address_feedback"])
+        replied = snap(threads=[{"body": "Nit", "author": "claude", "replies": ["me"]}], **bot)
+        self.assertEqual(rules.next_steps(replied, RULES), [])
+
     def test_a_comment_review_body_is_feedback_until_re_requested(self):
         body = dict(reviews=[review("COMMENTED", id=1, body="This blocks normal Bash commands", commit="old",
                                     at="2026-10-20T10:00:00Z")])
