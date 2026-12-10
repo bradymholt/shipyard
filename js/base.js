@@ -42,6 +42,8 @@ export const state = {
   rules: BOOT.rules || null,  // the server's "rules" config (which chips are on)
   serverState: null, // its per-PR chips, cards, sessions, and activity, pushed over SSE
   refreshing: false,       // asked the server to poll and waiting for it
+  // Instant results of actions still running, applied again over each push of older server data.
+  inFlightEdits: new Set(),
   mergedExtra: 0,           // merged cards revealed past the first few
   mergedLoading: false,
   search: "",               // the board's search text: open cards are filtered here, merged history on GitHub

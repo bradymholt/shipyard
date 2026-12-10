@@ -129,6 +129,7 @@ export function applyServerPrs() {
   const inView = (prs) => prs.filter((pr) => inScope(prKey(pr)));
   state.merged = mergeMergedLists(merged, inView(state.recentMerged.mine), state.mergedHistory.mine);
   state.reviewedMerged = mergeMergedLists(reviewedMerged, inView(state.recentMerged.review), state.mergedHistory.review);
+  for (const edit of state.inFlightEdits) edit();
 }
 
 export const prKey = (pr) => `${pr.repository?.nameWithOwner || ""}#${pr.number}`;
