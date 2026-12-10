@@ -44,6 +44,17 @@ function check(cond, message) {
 }
 
 // The first page starts with views in local storage, where they used to live.
+// Makes the server push its state and resolves true once the page has it.
+async function serverPush(page) {
+  const pushed = page.evaluate(() => new Promise((resolve) => {
+    const before = window.__dashboard.state.serverState;
+    const wait = setInterval(() => { if (window.__dashboard.state.serverState !== before) { clearInterval(wait); resolve(true); } }, 50);
+    setTimeout(() => { clearInterval(wait); resolve(false); }, 5000);
+  }));
+  await page.evaluate(() => fetch("api/unpin?key=o%2Fr%23205", { method: "POST", headers: { "X-Shipyard-Token": window.__dashboard.state.sessionToken } }));
+  return pushed;
+}
+
 async function openPage(browser, port, viewport = { width: 1440, height: 900 }, localViews = false) {
   const context = await browser.newContext({ viewport, reducedMotion: "reduce" });
   if (localViews) {
@@ -268,13 +279,7 @@ try {
   });
   await am.click();
   check(await am.evaluate((b) => b.classList.contains("on")), "Auto-merge turns on as soon as you click it");
-  const amPushed = page.evaluate(() => new Promise((resolve) => {
-    const before = window.__dashboard.state.serverState;
-    const wait = setInterval(() => { if (window.__dashboard.state.serverState !== before) { clearInterval(wait); resolve(true); } }, 50);
-    setTimeout(() => { clearInterval(wait); resolve(false); }, 5000);
-  }));
-  await page.evaluate(() => fetch("api/unpin?key=o%2Fr%23205", { method: "POST", headers: { "X-Shipyard-Token": window.__dashboard.state.sessionToken } }));
-  check(await amPushed && await am.evaluate((b) => b.classList.contains("on")),
+  check(await serverPush(page) && await am.evaluate((b) => b.classList.contains("on")),
     "a server push while auto-merge is still turning on doesn't turn it back off");
   refuseAutoMerge();
   await page.waitForSelector("#error-dialog[open]", { timeout: 5000 }).catch(() => {});
@@ -298,13 +303,7 @@ try {
   });
   await sb.locator(".sb-handled button[data-undo]").click();
   check(await sb.locator(".sb-handled").count() === 0, "Undo clears the handled card at once");
-  const undoPushed = page.evaluate(() => new Promise((resolve) => {
-    const before = window.__dashboard.state.serverState;
-    const wait = setInterval(() => { if (window.__dashboard.state.serverState !== before) { clearInterval(wait); resolve(true); } }, 50);
-    setTimeout(() => { clearInterval(wait); resolve(false); }, 5000);
-  }));
-  await page.evaluate(() => fetch("api/unpin?key=o%2Fr%23205", { method: "POST", headers: { "X-Shipyard-Token": window.__dashboard.state.sessionToken } }));
-  check(await undoPushed && await sb.locator(".sb-handled").count() === 0,
+  check(await serverPush(page) && await sb.locator(".sb-handled").count() === 0,
     "a server push while Undo is still running doesn't bring the handled card back");
   const undone = page.waitForResponse((r) => r.url().includes("api/undo"));
   finishUndo();
@@ -352,9 +351,18 @@ try {
 
   await page.locator('.card[data-key="o/r#105"] .card-meta').click();
   await page.waitForSelector("#sidebar select[data-snooze]");
+  let finishSnooze;
+  const snoozeHeld = new Promise((resolve) => { finishSnooze = resolve; });
+  await page.route("**/api/snooze?*", async (route) => { await snoozeHeld; await route.continue(); });
   await sb.locator("select[data-snooze]").selectOption("24");
-  await page.waitForSelector('button.snoozed-toggle[aria-expanded="false"]');
-  check(await page.locator('.card[data-key="o/r#105"]').count() === 0, "a snoozed card folds into a collapsed Snoozed section");
+  check(await page.locator('button.snoozed-toggle[aria-expanded="false"]').count() === 1
+    && await page.locator('.card[data-key="o/r#105"]').count() === 0, "a snoozed card folds into a collapsed Snoozed section before the server answers");
+  check(await serverPush(page) && await page.locator('.card[data-key="o/r#105"]').count() === 0,
+    "a server push while snoozing doesn't unsnooze the card");
+  const snoozed = page.waitForResponse((r) => r.url().includes("api/snooze"));
+  finishSnooze();
+  await snoozed;
+  await page.unroute("**/api/snooze?*");
   await page.keyboard.press("Escape");
   await page.locator("button.snoozed-toggle").click();
   await page.waitForSelector('.card.snoozed[data-key="o/r#105"]');
@@ -414,8 +422,17 @@ try {
   check(await auto.isChecked() && (await sb.locator(".next-card.first .sb-auto label").getAttribute("title")).startsWith("Set by the pre-review")
     && await sb.locator(".sb-h", { hasText: "Auto-approve" }).count() === 0 && await sb.locator(".nc-opts .sb-auto").count() === 1,
     "the pre-review turns auto-approve on for small asks, above the card's submit button");
+  let finishAuto;
+  const autoHeld = new Promise((resolve) => { finishAuto = resolve; });
+  await page.route("**/api/auto-approve?*", async (route) => { await autoHeld; await route.continue(); });
   await auto.uncheck();
-  await page.waitForFunction(() => document.querySelector("#sidebar .sb-auto label")?.title.startsWith("Set by you"));
+  check((await sb.locator(".sb-auto label").getAttribute("title")).startsWith("Set by you") && !(await auto.isChecked()),
+    "unchecking auto-approve shows your choice before the server answers");
+  check(await serverPush(page) && !(await auto.isChecked()), "a server push while saving auto-approve doesn't check it again");
+  const autoSaved = page.waitForResponse((r) => r.url().includes("api/auto-approve"));
+  finishAuto();
+  await autoSaved;
+  await page.unroute("**/api/auto-approve?*");
   check(!(await auto.isChecked()), "unchecking auto-approve saves your choice");
   if (shots) await page.screenshot({ path: `${shots}/sidebar-review.png` });
   check(await sb.locator('select[data-field="ds-PRR1-event"]').inputValue() === "REQUEST_CHANGES"
@@ -467,13 +484,7 @@ try {
   check((await laneOf("me/tools#207")).startsWith("Review submitted")
     && !(await page.locator('.card[data-key="me/tools#207"] .next-row').count()),
     "a review on your own repo moves to Review submitted, with no Review step, before GitHub answers");
-  const pushed = page.evaluate(() => new Promise((resolve) => {
-    const before = window.__dashboard.state.serverState;
-    const wait = setInterval(() => { if (window.__dashboard.state.serverState !== before) { clearInterval(wait); resolve(true); } }, 50);
-    setTimeout(() => { clearInterval(wait); resolve(false); }, 5000);
-  }));
-  await page.evaluate(() => fetch("api/unpin?key=o%2Fr%23205", { method: "POST", headers: { "X-Shipyard-Token": window.__dashboard.state.sessionToken } }));
-  check(await pushed && (await laneOf("me/tools#207")).startsWith("Review submitted"),
+  check(await serverPush(page) && (await laneOf("me/tools#207")).startsWith("Review submitted"),
     "a server push while the review is still sending doesn't move it back");
   const ownedDone = page.waitForResponse((r) => r.url().includes("action=submit_draft_review"));
   ownedAnswer();
