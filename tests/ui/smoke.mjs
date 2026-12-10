@@ -144,8 +144,18 @@ try {
   await page.waitForSelector('#sidebar .next-card:has-text("approved with comments")');
   check(await page.locator('#sidebar .next-card [data-pr-action="merge"]').count() === 1,
     "an approval with comments on a mergeable PR offers Merge on its card");
+  let finishDismiss;
+  const dismissHeld = new Promise((resolve) => { finishDismiss = resolve; });
+  await page.route("**/api/dismiss-approval?*", async (route) => { await dismissHeld; await route.continue(); });
   await page.locator('#sidebar .next-card:has-text("approved with comments") [data-dismiss-approval]').click();
-  await page.waitForFunction(() => !document.querySelector("#sidebar [data-dismiss-approval]"), null, { timeout: 5000 }).catch(() => {});
+  check(!(await chipText(page, 109))?.includes("Reply to approval") && await page.locator("#sidebar [data-dismiss-approval]").count() === 0,
+    "Dismiss clears Reply to approval before the server answers");
+  check(await serverPush(page) && !(await chipText(page, 109))?.includes("Reply to approval"),
+    "a server push while dismissing doesn't bring Reply to approval back");
+  const dismissed = page.waitForResponse((r) => r.url().includes("api/dismiss-approval"));
+  finishDismiss();
+  await dismissed;
+  await page.unroute("**/api/dismiss-approval?*");
   check(!(await chipText(page, 109))?.includes("Reply to approval"), "Dismiss clears Reply to approval");
   const thread = page.locator('#sidebar .cv-item:has(code:text("docs/lookups.md:4"))');
   await thread.waitFor();
@@ -157,8 +167,17 @@ try {
   check(true, "a code thread shows with its file and line, and Reply answers it in place");
   await page.keyboard.press("Escape");
   await page.locator('.card[data-key="o/r#110"] .next-row').click();
+  let finishRun;
+  const runHeld = new Promise((resolve) => { finishRun = resolve; });
+  await page.route("**/api/run-pass?*", async (route) => { await runHeld; await route.continue(); });
   await page.locator('#sidebar button[data-run-pass="conflicts"]:has-text("Fix conflicts")').click();
+  check(await page.locator('#sidebar .next-card:has-text("resolving the conflicts")').count() === 1,
+    "Fix conflicts shows it's working before the server answers");
+  check(await serverPush(page) && await page.locator('#sidebar .next-card:has-text("resolving the conflicts")').count() === 1,
+    "a server push while starting Fix conflicts keeps it working");
+  finishRun();
   await page.waitForSelector('#sidebar .sb-handled:has-text("pushed the merge")');
+  await page.unroute("**/api/run-pass?*");
   check(true, "Fix conflicts resolves the conflicts and pushes the merge");
   if (shots) await page.screenshot({ path: `${shots}/sidebar-conflicts.png` });
   await page.keyboard.press("Escape");
