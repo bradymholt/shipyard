@@ -288,6 +288,29 @@ try {
   await am.click();
   check(await am.evaluate((b) => b.classList.contains("off")), "turning auto-merge off shows at once too");
 
+  await page.locator('.card[data-key="o/r#108"] .card-meta').click();
+  await page.waitForSelector('#sidebar .sb-handled:has-text("turned on auto-merge")');
+  let finishUndo;
+  const undoHeld = new Promise((resolve) => { finishUndo = resolve; });
+  await page.route("**/api/undo?*", async (route) => {
+    await undoHeld;
+    await route.fulfill({ json: { ok: true, result: "turned off auto-merge" } });
+  });
+  await sb.locator(".sb-handled button[data-undo]").click();
+  check(await sb.locator(".sb-handled").count() === 0, "Undo clears the handled card at once");
+  const undoPushed = page.evaluate(() => new Promise((resolve) => {
+    const before = window.__dashboard.state.serverState;
+    const wait = setInterval(() => { if (window.__dashboard.state.serverState !== before) { clearInterval(wait); resolve(true); } }, 50);
+    setTimeout(() => { clearInterval(wait); resolve(false); }, 5000);
+  }));
+  await page.evaluate(() => fetch("api/unpin?key=o%2Fr%23205", { method: "POST", headers: { "X-Shipyard-Token": window.__dashboard.state.sessionToken } }));
+  check(await undoPushed && await sb.locator(".sb-handled").count() === 0,
+    "a server push while Undo is still running doesn't bring the handled card back");
+  const undone = page.waitForResponse((r) => r.url().includes("api/undo"));
+  finishUndo();
+  await undone;
+  await page.unroute("**/api/undo?*");
+
   await page.locator('.card[data-key="o/r#104"] .card-meta').click();
   await page.waitForSelector("#sidebar .cv-item");
   check((await sb.locator(".cv-item").count()) === 1 && (await sb.locator(".cv-body").textContent()) === "Is this ready for review?",
