@@ -789,6 +789,7 @@ body.sidebar-open #sidebar { transform: none; visibility: visible; }
 .cv-meta a:hover { color: var(--fg); text-decoration: underline; }
 .cv-body { margin-top: 0.25rem; overflow-wrap: anywhere; line-height: 1.45; }
 .cv-body code { font: 500 0.75rem var(--mono); }
+.md-img { display: block; max-width: 100%; max-height: 16rem; height: auto; margin: 0.375rem 0; border: 1px solid var(--border); border-radius: 0.375rem; }
 .cv-body > :first-child { margin-top: 0; }
 .cv-body > :last-child { margin-bottom: 0; }
 .cv-body p, .cv-body ul, .cv-body ol, .cv-body blockquote, .cv-body pre { margin: 0.375rem 0; }

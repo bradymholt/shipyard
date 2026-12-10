@@ -1163,6 +1163,9 @@ class Orchestrator:
     def timeline(self, node_id, draft=False):
         return {"ok": True, "node": self.poller.timeline(node_id, draft)}
 
+    def attachment_url(self, url):
+        return self.github.attachment_url(url)
+
     def views(self):
         """Your views from the config file, and the one showing: "" is everything you're
         involved in, which needs no view at all."""
