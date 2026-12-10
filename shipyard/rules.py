@@ -314,5 +314,6 @@ def card_is_stale(card, snap, rules):
         return True
     if card.get("action") == "rerequest_review":
         wanted = set((card.get("payload") or {}).get("reviewers") or [])
-        return bool(wanted) and wanted <= set(snap.get("requested") or [])
+        waiting = set(events.requesters(snap, rules.get("image_sign_off", True))) - set(snap.get("requested") or [])
+        return bool(wanted) and not wanted & waiting
     return False

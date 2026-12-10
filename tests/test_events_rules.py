@@ -123,6 +123,11 @@ class DeriveMine(unittest.TestCase):
         self.assertEqual(names(events), ["pushed_after_feedback"])
         self.assertEqual(events[0]["data"]["reviewers"], ["rev"])
 
+    def test_push_with_a_bot_thread_open_proposes_no_re_request(self):
+        bot = dict(reviews=[review("COMMENTED", "claude", bot=True, commit="aaa")],
+                   threads=[{"body": "Nit", "author": "claude"}])
+        self.assertEqual(names(derive(snap(**bot), snap(head="bbb", **bot))), [])
+
     def test_no_re_request_proposal_when_reviewer_already_requested(self):
         prev = snap(decision="CHANGES_REQUESTED", reviews=[review("CHANGES_REQUESTED")])
         cur = snap(head="bbb", decision="CHANGES_REQUESTED", requested=["rev"],
@@ -380,8 +385,10 @@ class StaleCards(unittest.TestCase):
 
     def test_rerequest_card_goes_once_requested(self):
         card = {"action": "rerequest_review", "payload": {"reviewers": ["jm"]}}
-        self.assertFalse(stale(card, snap()))
-        self.assertTrue(stale(card, snap(requested=["jm"])))
+        feedback = [review("COMMENTED", "jm", body="Please rename this")]
+        self.assertFalse(stale(card, snap(reviews=feedback)))
+        self.assertTrue(stale(card, snap(reviews=feedback, requested=["jm"])))
+        self.assertTrue(stale(card, snap(reviews=[review("APPROVED", "jm")])))
 
 
 if __name__ == "__main__":
