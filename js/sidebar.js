@@ -608,8 +608,9 @@ function conversation(data) {
   const threads = (data.reviewThreads?.nodes || []).filter((t) => !t.isResolved).flatMap((t) => {
     const nodes = t.comments?.nodes || [];
     const last = nodes.filter((c) => fromOthers(c.author)).at(-1);
+    const myReplies = nodes.slice(nodes.indexOf(last) + 1).filter((c) => !fromOthers(c.author));
     return last ? [{ ...last, at: last.createdAt, where: `${t.path}${t.line ? `:${t.line}` : ""}`,
-      rootId: t.root?.nodes?.[0]?.databaseId, settled: !fromOthers(nodes.at(-1).author) }] : [];
+      rootId: t.root?.nodes?.[0]?.databaseId, settled: !fromOthers(nodes.at(-1).author), myReplies }] : [];
   });
   return [...comments, ...reviews, ...threads].filter((c) => c.at && !isBot(c.author)).sort((a, b) => a.at.localeCompare(b.at));
 }
@@ -625,6 +626,8 @@ function commentHtml(c, full) {
         <button type="button" class="nc-quiet" data-cv-cancel="${esc(c.id)}">Cancel</button></div>`
     : answered.has(c.id) ? (full ? "" : `<div class="cv-reply"><div class="cv-meta"><strong>You</strong><span>replied · answered</span></div>
         <div class="cv-body">${fmtMarkdown(answered.get(c.id))}</div></div>`)
+    : c.myReplies?.length ? c.myReplies.map((r) => `<div class="cv-reply"><div class="cv-meta"><strong>You</strong><span>replied</span>${agoSpan(r.createdAt)}</div>
+        <div class="cv-body">${fmtMarkdown((r.body || "").replace(/<!--[\s\S]*?-->/g, "").trim())}</div></div>`).join("")
     : mine ? "" : `<div class="nc-actions"><button type="button" data-cv-reply="${esc(c.id)}">Reply</button></div>`;
   return `<div class="cv-item${mine ? " mine" : ""}${answered.has(c.id) ? " answered" : ""}">
     <div class="cv-meta">${c.author.avatarUrl ? `<img src="${esc(c.author.avatarUrl)}" alt="">` : ""}<strong>${esc(c.author.login)}</strong>
