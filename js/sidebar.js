@@ -720,24 +720,20 @@ export function renderSidebar() {
   }
 }
 
-// Run a server request from a button, showing progress on it and any error in a dialog.
-// A dismissed or undone card leaves at once, and comes back if the server refuses.
-function dropThen(pr, id, url, title, undo) {
-  const key = pr && prKey(pr);
+// Show a change to the server's copy of a PR now, and keep it through pushes until the server
+// answers; a refusal puts back what the server last pushed and shows the error.
+function changeThen(key, change, url, body, title) {
   const edit = () => {
     const pr = key && findPr(key);
     const cp = pr && serverPr(pr);
-    if (!cp) return;
-    cp.cards = (cp.cards || []).filter((c) => String(c.id) !== id);
-    cp.handled = (cp.handled || []).filter((c) => String(c.id) !== id);
-    if (undo === "enable_auto_merge") Object.assign(pr, { autoMergeRequest: null, viewerCanEnableAutoMerge: true });
+    if (cp) change(pr, cp);
   };
   edit();
   state.inFlightEdits.add(edit);
   render();
   return busy(null, async () => {
     try {
-      await apiCall(url);
+      await apiCall(url, body);
       state.inFlightEdits.delete(edit);
     } catch (err) {
       state.inFlightEdits.delete(edit);
@@ -746,6 +742,15 @@ function dropThen(pr, id, url, title, undo) {
       throw err;
     }
   }, title);
+}
+
+// A dismissed or undone card leaves at once.
+function dropThen(pr, id, url, title, undo) {
+  return changeThen(pr && prKey(pr), (pr, cp) => {
+    cp.cards = (cp.cards || []).filter((c) => String(c.id) !== id);
+    cp.handled = (cp.handled || []).filter((c) => String(c.id) !== id);
+    if (undo === "enable_auto_merge") Object.assign(pr, { autoMergeRequest: null, viewerCanEnableAutoMerge: true });
+  }, url, undefined, title);
 }
 
 const fieldValue = (field) => {
@@ -766,10 +771,18 @@ $("#sidebar").addEventListener("change", async (e) => {
   if (t.dataset.field?.endsWith("-event")) renderSidebar();
   if (t.dataset.snooze !== undefined && t.value !== "") {
     const hours = Number(t.value) || null;
-    await busy(null, () => apiCall(`api/snooze?key=${encodeURIComponent(t.dataset.snooze)}`, { hours }));
+    const until = hours && new Date(Date.now() + hours * 3600e3).toISOString();
+    await changeThen(t.dataset.snooze, (pr, cp) => {
+      cp.snoozedUntil = until || null;
+      if (until) cp.chip = { kind: "snoozed", label: `Snoozed · ${new Date(until).toLocaleDateString("en-US", { month: "short", day: "numeric" })}`, until };
+      else if (cp.chip?.kind === "snoozed") cp.chip = null;
+    }, `api/snooze?key=${encodeURIComponent(t.dataset.snooze)}`, { hours }, "Couldn't snooze");
   }
   if (t.dataset.autoApprove !== undefined) {
-    await busy(null, () => apiCall(`api/auto-approve?key=${encodeURIComponent(t.dataset.autoApprove)}`, { on: t.checked }));
+    const on = t.checked;
+    await changeThen(t.dataset.autoApprove, (pr, cp) => {
+      if (cp.autoApprove) cp.autoApprove = { ...cp.autoApprove, on, by: "you", why: null };
+    }, `api/auto-approve?key=${encodeURIComponent(t.dataset.autoApprove)}`, { on }, "Couldn't change auto-approve");
   }
   if (t.dataset.mergeOnApprove !== undefined) localStorage.setItem(MERGE_ON_APPROVE_KEY, t.checked ? "1" : "0");
 });
