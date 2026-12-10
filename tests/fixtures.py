@@ -37,7 +37,7 @@ def pr_node(number=1, author=VIEWER, head="aaa", state="OPEN", decision=None, ci
                                      for r in requested]},
         "latestReviews": {"nodes": [
             {"databaseId": r.get("id", i + 100), "state": r["state"], "submittedAt": r.get("at", updated),
-             "body": r.get("body", ""), "author": {"login": r["author"]}, "commit": {"oid": r.get("commit", head)}}
+             "body": r.get("body", ""), "author": {"login": r["author"], **({"__typename": "Bot"} if r.get("bot") else {})}, "commit": {"oid": r.get("commit", head)}}
             for i, r in enumerate(reviews)]},
         "reviewThreads": {"nodes": [
             {"id": f"T{i}", "isResolved": t.get("resolved", False), "isOutdated": t.get("outdated", False),

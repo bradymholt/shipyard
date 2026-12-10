@@ -175,7 +175,7 @@ def next_steps(snap, rules, cards=(), now=None):
     pending = set(snap.get("requested") or [])
     waiting = [a for a in dict.fromkeys(events.requesters(snap, rules.get("image_sign_off", True))) if a not in pending]
     if waiting:
-        commits = {r["author"]: r.get("commit") for r in snap.get("reviews") or []}
+        commits = {r["author"]: r.get("commit") for r in snap.get("reviews") or [] if not r.get("bot")}
         pushed = all(commits.get(a) and commits[a] != snap.get("head") for a in waiting)
         open_threads = [t for t in snap.get("threads") or [] if not t.get("resolved")]
         if open_threads:

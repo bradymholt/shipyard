@@ -59,13 +59,18 @@ def requesters(snap, image_sign_off=True):
     until that reviewer approves, but a later comment-only review replaces theirs in
     latestReviews; then it's whoever hasn't approved. Without a changes-requested
     decision, a comment-only review counts while its threads are open, or while its
-    body says more than a sign-off."""
+    body says more than a sign-off. A bot's body is only a summary, so its review counts
+    while a thread it opened is open without your reply last."""
     reviews = snap.get("reviews") or []
     if snap.get("decision") != "CHANGES_REQUESTED":
-        commented = [r for r in reviews if r.get("state") == "COMMENTED"]
-        if not any(not t.get("resolved") for t in snap.get("threads") or []):
-            commented = [r for r in commented if not signed_off(r.get("body"), image_sign_off)]
-        return [r["author"] for r in commented]
+        open_threads = [t for t in snap.get("threads") or [] if not t.get("resolved") and t.get("comments")]
+
+        def waiting(r):
+            if r.get("bot"):
+                return any(t["comments"][0].get("author") == r["author"] and
+                           t["comments"][-1].get("author") != snap.get("viewer") for t in open_threads)
+            return bool(open_threads) or not signed_off(r.get("body"), image_sign_off)
+        return [r["author"] for r in reviews if r.get("state") == "COMMENTED" and waiting(r)]
     asked = [r["author"] for r in reviews if r.get("state") == "CHANGES_REQUESTED"]
     return asked or [r["author"] for r in reviews if r.get("state") in FEEDBACK]
 
