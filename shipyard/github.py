@@ -1,6 +1,7 @@
 """A small GitHub client for the server, which makes every GitHub call for the page.
 The token comes from `gh auth token` and never reaches the browser."""
 import json
+import re
 import shutil
 import subprocess
 import time
@@ -8,6 +9,8 @@ import urllib.error
 import urllib.request
 
 API = "https://api.github.com"
+# Images pasted into a PR or comment. A private repo's need a GitHub login.
+ATTACHMENT = re.compile(r"https://github\.com/(user-attachments/assets|[\w.-]+/[\w.-]+/assets/\d+)/[\w-]+")
 
 
 class GitHubError(RuntimeError):
@@ -29,11 +32,18 @@ def gh_token():
     return token
 
 
+class _NoRedirect(urllib.request.HTTPRedirectHandler):
+    def redirect_request(self, *args, **kwargs):
+        return None
+
+
 class GitHub:
-    def __init__(self, token_source=gh_token, opener=urllib.request.urlopen):
+    def __init__(self, token_source=gh_token, opener=urllib.request.urlopen,
+                 no_redirect=urllib.request.build_opener(_NoRedirect).open):
         self._token_source = token_source
         self._token = None
         self._open = opener
+        self._no_redirect = no_redirect
 
     def token(self):
         if not self._token:
@@ -84,6 +94,23 @@ class GitHub:
         if out.get("errors") and not any((out.get("data") or {}).values()):
             raise GitHubError("; ".join(e.get("message", "") for e in out["errors"]))
         return out["data"]
+
+    def attachment_url(self, url):
+        """Where an attachment can be read for the next few minutes. The page can't load it
+        from github.com itself: a private repo's needs the GitHub session cookie, which the
+        browser doesn't send from localhost."""
+        if not ATTACHMENT.fullmatch(url):
+            raise ValueError("Not a GitHub attachment.")
+        req = urllib.request.Request(url, headers={"Authorization": f"Bearer {self.token()}", "User-Agent": "shipyard"})
+        try:
+            with self._no_redirect(req, timeout=15):
+                return url
+        except urllib.error.HTTPError as e:
+            if e.code in (301, 302, 303, 307, 308) and e.headers.get("Location"):
+                return e.headers["Location"]
+            raise GitHubError(f"GitHub couldn't serve that image ({e.code})", e.code)
+        except (urllib.error.URLError, TimeoutError, OSError) as e:
+            raise GitHubError(f"network error reaching GitHub: {e}")
 
     def rest(self, method, path, body=None):
         return self.request(method, f"{API}{path}", body)

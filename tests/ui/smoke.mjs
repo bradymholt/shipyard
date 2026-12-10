@@ -349,6 +349,14 @@ try {
   check((await sb.locator(".cv-item").count()) === 1 && (await sb.locator(".cv-item .cv-body").textContent()) === "Is this ready for review?",
     "Conversation shows a colleague's comment without its hidden HTML comment, and skips bots and bot-named accounts");
   check(await sb.locator(".cv-item .cv-body strong").textContent() === "ready", "a comment's Markdown is rendered");
+  const images = await page.evaluate(async () => {
+    const { fmtMarkdown } = await import("./js/html.js");
+    const div = document.createElement("div");
+    div.innerHTML = fmtMarkdown('![shot](https://github.com/user-attachments/assets/ab-12) <img width="260" alt="Image" src="https://example.com/a.png"> `<img src="https://example.com/b.png">`');
+    return [...div.querySelectorAll("img")].map((i) => i.getAttribute("src"));
+  });
+  check(images.join() === "api/image?url=https%3A%2F%2Fgithub.com%2Fuser-attachments%2Fassets%2Fab-12,https://example.com/a.png",
+    "images in Markdown show inline, GitHub's through the server, and not inside code");
   await sb.locator('datalist option[value="ana"]').waitFor({ state: "attached" });
   const candidates = await sb.locator("datalist option").evaluateAll((os) => os.map((o) => o.value));
   check(candidates.includes("jm") && candidates.includes("raj") && !candidates.includes("me"),

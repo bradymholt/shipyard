@@ -147,6 +147,8 @@ class Handler(http.server.SimpleHTTPRequestHandler):
         if path == "/api/timeline":
             q = parse_qs(parsed.query)
             return self._api_call(lambda c: c.timeline((q.get("id") or [""])[0], (q.get("draft") or [""])[0] == "1"))
+        if path == "/api/image":
+            return self._image((parse_qs(parsed.query).get("url") or [""])[0])
         if path == "/api/merged":
             q = {k: v[0] for k, v in parse_qs(parsed.query).items()}
             return self._api_call(lambda c: c.merged_history(q.get("view", ""), q.get("kind", ""), q.get("after"),
@@ -224,6 +226,20 @@ class Handler(http.server.SimpleHTTPRequestHandler):
         if self._is_static(urlparse(self.path).path):
             return super().do_HEAD()
         return self._not_found()
+
+    def _image(self, url):
+        try:
+            location = self.orchestrator.attachment_url(url)
+        except ValueError:
+            return self._not_found()
+        except Exception:
+            return self.send_error(502)
+        self.send_response(302)
+        self.send_header("Location", location)
+        # GitHub's signed links last about five minutes.
+        self.send_header("Cache-Control", "private, max-age=120")
+        self.send_header("Content-Length", "0")
+        self.end_headers()
 
     def _api_call(self, fn):
         try:

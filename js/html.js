@@ -41,13 +41,25 @@ export const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&a
 // esc() runs first, so the code content is already HTML-safe.
 export const fmtCode = (s) => esc(s).replace(/`([^`]+)`/g, "<code>$1</code>");
 
+// Pasted GitHub images load through the server, which can read a private repo's.
+const ATTACHMENT = /^https:\/\/github\.com\/(user-attachments\/assets|[\w.-]+\/[\w.-]+\/assets\/\d+)\/[\w-]+$/;
+const imageSrc = (url) => (ATTACHMENT.test(url) ? `api/image?url=${encodeURIComponent(url)}` : url);
+
+// GitHub's own <img> tags, as pasting an image writes them, become Markdown images.
+const htmlImages = (s) => s.replace(/<img\b[^>]*>/gi, (tag) => {
+  const src = tag.match(/\bsrc\s*=\s*["']?(https?:\/\/[^"'\s>]+)/i)?.[1];
+  return src ? `![${tag.match(/\balt\s*=\s*["']([^"'\]]*)/i)?.[1] || ""}](${src})` : tag;
+});
+
 // Inline Markdown on one line of text. Code spans come out first so nothing inside them is formatted;
 // everything else is escaped before any tag is added, and links only go to http(s) URLs.
 function mdInline(s) {
   return String(s).split(/(`[^`\n]+`)/).map((part, i) => {
     if (i % 2) return `<code>${esc(part.slice(1, -1))}</code>`;
-    return esc(part)
-      .replace(/!?\[([^\]\n]*)\]\((https?:\/\/[^\s)]+)\)/g, (_, text, url) =>
+    return esc(htmlImages(part))
+      .replace(/!\[([^\]\n]*)\]\((https?:\/\/[^\s)"]+)\)/g, (_, alt, url) =>
+        `<a href="${url}" target="_blank" rel="noopener"><img class="md-img" src="${imageSrc(url)}" alt="${alt}" loading="lazy"></a>`)
+      .replace(/\[([^\]\n]*)\]\((https?:\/\/[^\s)]+)\)/g, (_, text, url) =>
         `<a href="${url}" target="_blank" rel="noopener">${text || "image"}</a>`)
       .replace(/(^|[\s(])(https?:\/\/[^\s<)]*[^\s<).,;:!?])/g, '$1<a href="$2" target="_blank" rel="noopener">$2</a>')
       .replace(/\*\*(?=\S)(.+?)\*\*|__(?=\S)(.+?)__/g, (_, a, b) => `<strong>${a ?? b}</strong>`)

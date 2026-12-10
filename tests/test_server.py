@@ -5,10 +5,12 @@ import json
 import tempfile
 import threading
 import unittest
+import urllib.error
 from pathlib import Path
 from unittest import mock
 
 from shipyard.config import validate_config
+from shipyard.github import GitHub
 from shipyard.server import Handler, page_version
 
 
@@ -48,6 +50,13 @@ class FakeOrchestrator:
 
     def timeline(self, node_id, draft=False):
         return {"ok": True, "node": {"id": node_id}}
+
+    def attachment_url(self, url):
+        return GitHub(token_source=lambda: "t", no_redirect=self.signed).attachment_url(url)
+
+    @staticmethod
+    def signed(req, timeout):
+        raise urllib.error.HTTPError(req.full_url, 302, "Found", {"Location": "https://s3.example/img?sig=1"}, None)
 
     def do_action(self, key, action, payload, card_id=None):
         raise LookupError("not tracked")
@@ -191,6 +200,17 @@ class Endpoints(ServerCase):
         status, out = self.request("GET", "/api/timeline?id=PR_1")
         self.assertEqual((status, out["node"]), (200, {"id": "PR_1"}))
         status, _ = self.request("POST", "/github/graphql", {"query": "{ viewer { login } }"})
+        self.assertEqual(status, 404)
+
+    def test_image_redirects_to_githubs_signed_link(self):
+        conn = http.client.HTTPConnection("127.0.0.1", self.port, timeout=5)
+        conn.request("GET", "/api/image?url=https%3A%2F%2Fgithub.com%2Fuser-attachments%2Fassets%2Fab-12",
+                     headers={"Host": f"localhost:{self.port}"})
+        res = conn.getresponse()
+        res.read()
+        conn.close()
+        self.assertEqual((res.status, res.getheader("Location")), (302, "https://s3.example/img?sig=1"))
+        status, _ = self.request("GET", "/api/image?url=https%3A%2F%2Fevil.example%2Fx.png")
         self.assertEqual(status, 404)
 
     def test_static_and_unknown_paths(self):
