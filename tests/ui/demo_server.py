@@ -337,6 +337,8 @@ def main():
                                              "author": {"login": "jm"}, "commit": {"oid": "h98"}}]})
     gh.put(lookups)
     comp.poll_once()
+    comp.db.add_card("o/r#108", {"kind": "pass", "title": "Feedback", "handled": {
+        "action": "enable_auto_merge", "result": "turned on auto-merge", "undoable": True}}, status="handled")
     Handler.session_token = "demo-token"
     Handler.orchestrator = comp
     httpd = http.server.ThreadingHTTPServer(("127.0.0.1", port),

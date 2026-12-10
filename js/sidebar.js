@@ -722,19 +722,26 @@ export function renderSidebar() {
 
 // Run a server request from a button, showing progress on it and any error in a dialog.
 // A dismissed or undone card leaves at once, and comes back if the server refuses.
-function dropThen(pr, id, url, title) {
-  const cp = pr && serverPr(pr);
-  const before = cp && { cards: cp.cards, handled: cp.handled };
-  if (cp) {
+function dropThen(pr, id, url, title, undo) {
+  const key = pr && prKey(pr);
+  const edit = () => {
+    const pr = key && findPr(key);
+    const cp = pr && serverPr(pr);
+    if (!cp) return;
     cp.cards = (cp.cards || []).filter((c) => String(c.id) !== id);
     cp.handled = (cp.handled || []).filter((c) => String(c.id) !== id);
-    render();
-  }
+    if (undo === "enable_auto_merge") Object.assign(pr, { autoMergeRequest: null, viewerCanEnableAutoMerge: true });
+  };
+  edit();
+  state.inFlightEdits.add(edit);
+  render();
   return busy(null, async () => {
     try {
       await apiCall(url);
+      state.inFlightEdits.delete(edit);
     } catch (err) {
-      if (cp) Object.assign(cp, before);
+      state.inFlightEdits.delete(edit);
+      applyServerPrs();
       render();
       throw err;
     }
@@ -840,7 +847,10 @@ $("#sidebar").addEventListener("click", async (e) => {
   if ((btn = t("[data-dismiss-approval]"))) return busy(btn, () => apiCall(`api/dismiss-approval?key=${encodeURIComponent(btn.dataset.dismissApproval)}`));
   if ((btn = t("[data-dismiss]"))) return dropThen(pr, btn.dataset.dismiss, `api/dismiss?card=${btn.dataset.dismiss}`);
   if ((btn = t("[data-cancel-wait]"))) return busy(btn, () => apiCall(`api/cancel-wait?card=${btn.dataset.cancelWait}`));
-  if ((btn = t("[data-undo]"))) return dropThen(pr, btn.dataset.undo, `api/undo?card=${btn.dataset.undo}`, "Couldn't undo");
+  if ((btn = t("[data-undo]"))) {
+    const undone = (serverPr(pr)?.handled || []).find((c) => String(c.id) === btn.dataset.undo)?.handled?.action;
+    return dropThen(pr, btn.dataset.undo, `api/undo?card=${btn.dataset.undo}`, "Couldn't undo", undone);
+  }
   if ((btn = t("button.nc-run"))) {
     // A button that throws away writing asks once more, on itself.
     if (btn.dataset.confirm && !btn.dataset.armed) {
