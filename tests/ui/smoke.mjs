@@ -436,6 +436,14 @@ try {
   check((await laneOf("me/tools#207")).startsWith("Review submitted")
     && !(await page.locator('.card[data-key="me/tools#207"] .next-row').count()),
     "a review on your own repo moves to Review submitted, with no Review step, before GitHub answers");
+  const pushed = page.evaluate(() => new Promise((resolve) => {
+    const before = window.__dashboard.state.serverState;
+    const wait = setInterval(() => { if (window.__dashboard.state.serverState !== before) { clearInterval(wait); resolve(true); } }, 50);
+    setTimeout(() => { clearInterval(wait); resolve(false); }, 5000);
+  }));
+  await page.evaluate(() => fetch("api/unpin?key=o%2Fr%23205", { method: "POST", headers: { "X-Shipyard-Token": window.__dashboard.state.sessionToken } }));
+  check(await pushed && (await laneOf("me/tools#207")).startsWith("Review submitted"),
+    "a server push while the review is still sending doesn't move it back");
   const ownedDone = page.waitForResponse((r) => r.url().includes("action=submit_draft_review"));
   ownedAnswer();
   await ownedDone;

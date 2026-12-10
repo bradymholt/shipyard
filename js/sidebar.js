@@ -870,9 +870,13 @@ $("#sidebar").addEventListener("click", async (e) => {
     // GitHub's data catches up in a second or two; show the result now.
     const before = cp && { cards: cp.cards, steps: cp.steps, ownerReview: cp.ownerReview, chip: cp.chip };
     const settled = STEPS_SETTLED[action];
-    if (cp && settled) cp.steps = (cp.steps || []).filter((s) => !settled.includes(s.kind));
-    if (cp && action === "nudge" && cp.chip?.kind === "nudge") cp.chip = null;
-    if (pr) {
+    const edit = () => {
+      const pr = findPr(key);
+      const cp = pr && serverPr(pr);
+      if (cp && settled) cp.steps = (cp.steps || []).filter((s) => !settled.includes(s.kind));
+      if (cp && action === "nudge" && cp.chip?.kind === "nudge") cp.chip = null;
+      if (cp && card) cp.cards = (cp.cards || []).filter((c) => c.id !== card.id);
+      if (!pr || pr.mergedAt || pr.state === "CLOSED") return;
       if (action === "rerequest_review") markRequested(pr, payload.reviewers || card?.payload?.reviewers);
       if (reviewState) markReviewed(pr, reviewState);
       if (action === "mark_ready") {
@@ -882,14 +886,15 @@ $("#sidebar").addEventListener("click", async (e) => {
       if (action === "merge") markMerged(pr);
       if (action === "enable_auto_merge") pr.autoMergeRequest = { enabledAt: new Date().toISOString() };
       if (CHECKS_RESTART.has(action)) markChecksRunning(pr);
-    }
+    };
+    edit();
+    state.inFlightEdits.add(edit);
     const replyTo = btn.dataset.replyTo;
     const touchesDetail = replyTo || action.endsWith("draft_comment") || action === "submit_draft_review";
     const cached = touchesDetail && detailCache.get(key);
     const detailBefore = cached?.data && structuredClone(cached.data);
     if (replyTo) noteReply(key, replyTo, payload.body);
     if (action === "edit_draft_comment" || action === "delete_draft_comment" || action === "submit_draft_review") updateDraft(key, action, payload);
-    if (card) cp.cards = cards.filter((c) => c !== card);
     if (finishing) {
       inFlight.add(key);
       closeSidebar();
@@ -903,6 +908,7 @@ $("#sidebar").addEventListener("click", async (e) => {
           ? await apiCall(`api/pr-action?key=${encodeURIComponent(key)}&action=${encodeURIComponent(action)}${btn.dataset.doneCard ? `&card=${encodeURIComponent(btn.dataset.doneCard)}` : ""}`, { payload })
           : await apiCall(`api/card-action?card=${btn.dataset.card}&index=${btn.dataset.index}`, { payload });
       } catch (err) {
+        state.inFlightEdits.delete(edit);
         if (cp) Object.assign(cp, before);
         if (replyTo) { answered.delete(replyTo); replying.add(replyTo); }
         if (detailBefore) cached.data = detailBefore;
@@ -910,6 +916,8 @@ $("#sidebar").addEventListener("click", async (e) => {
         render();
         throw err;
       }
+      // The server pushed what the action changed before it answered.
+      state.inFlightEdits.delete(edit);
       if (data?.queued) return;
       if (data?.warning) showError(data.warning, "Not merged");
       if (field) drafts.delete(field);
