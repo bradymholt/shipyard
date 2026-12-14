@@ -221,6 +221,7 @@ try {
   check(Math.abs(lefts[0] - lefts[1]) < 1, "the header stays lined up with the board when the sidebar opens");
   check((await sb.locator(".sb-title").textContent()).includes("Add retry to the webhook sender"), "sidebar header shows the PR");
   check((await sb.locator(".sb-title a").getAttribute("href"))?.endsWith("/pull/101"), "the sidebar title links to the PR on GitHub");
+  check(await sb.locator("[data-description-toggle]").count() === 0, "your own PR's sidebar leaves out its description");
   await page.locator('.card[data-key="o/r#106"] .card-meta').click();
   await sb.locator("[data-cv-earlier].cv-toggle").click();
   const typo = sb.locator('.cv-item:has(.cv-where)');
@@ -339,7 +340,7 @@ try {
 
   await page.locator('.card[data-key="o/r#104"] .card-meta').click();
   await page.waitForSelector("#sidebar .cv-item");
-  check((await sb.locator(".cv-item").count()) === 1 && (await sb.locator(".cv-body").textContent()) === "Is this ready for review?",
+  check((await sb.locator(".cv-item").count()) === 1 && (await sb.locator(".cv-item .cv-body").textContent()) === "Is this ready for review?",
     "Conversation shows a colleague's comment without its hidden HTML comment, and skips bots and bot-named accounts");
   check(await sb.locator(".cv-item .cv-body strong").textContent() === "ready", "a comment's Markdown is rendered");
   const images = await page.evaluate(async () => {
@@ -363,10 +364,10 @@ try {
     "your reply shows under the comment, marked answered");
   await page.keyboard.press("Escape");
   await page.locator('.card[data-key="o/r#104"] .card-meta').click();
-  await sb.locator(".cv-toggle.collapsed").waitFor();
-  check(await sb.locator(".cv-item").count() === 0 && (await sb.locator(".cv-toggle").textContent()).includes("Conversation · 2"),
+  await sb.locator("[data-cv-earlier].cv-toggle.collapsed").waitFor();
+  check(await sb.locator(".cv-item").count() === 0 && (await sb.locator("[data-cv-earlier].cv-toggle").textContent()).includes("Conversation · 2"),
     "once answered, Conversation reopens as one collapsed line");
-  await sb.locator(".cv-toggle").click();
+  await sb.locator("[data-cv-earlier].cv-toggle").click();
   check(await sb.locator(".cv-item").count() === 2, "expanding it shows the whole conversation");
   const readyBtn = sb.locator('button.nc-run[data-pr-action="mark_ready"]');
   await sb.locator(".nc-reviewer input").fill("@ana");
@@ -533,6 +534,13 @@ try {
   check(!(await sb.isVisible()), "Esc closes the sidebar");
   await page.locator('.card[data-key="o/r#205"] .card-meta').click();
   check(!(await page.evaluate(() => window.__dashboard.state.serverState.prs["o/r#205"].session)), "a PR you only commented on has no session yet");
+  const description = sb.locator(".sb-section:has([data-description-toggle])");
+  await description.locator(".cv-body").waitFor({ timeout: 5000 }).catch(() => {});
+  check((await description.locator(".cv-body").textContent().catch(() => "")) === "Does a thing.", "a PR you review shows its description");
+  await description.locator("[data-description-toggle]").click();
+  check(await description.locator(".cv-body").count() === 0, "the description collapses");
+  await description.locator("[data-description-toggle]").click();
+  check(await description.locator(".cv-body").count() === 1, "and opens again");
   await sb.locator("button.wt-agent[data-agent-start]").click();
   check(await page.waitForFunction(() => window.__dashboard.state.serverState.prs["o/r#205"].session?.id, null, { timeout: 10000 }).then(() => true, () => false)
     && !(await page.locator("#error-dialog[open]").count()), "the header's agent button starts a session when the PR has none");
