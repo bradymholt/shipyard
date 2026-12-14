@@ -515,6 +515,7 @@ class Poller:
         self.signatures = {}  # PR node id -> last light signature
         self.owner_types = {}  # login -> "org" | "user"
         self.lists = {}  # PR node id -> names of the SEARCHES it was on in the last poll
+        self.deleted = set()  # PR node ids GitHub no longer resolves, from the last poll
 
     def memory(self):
         return {"version": VERSION, "signatures": self.signatures, "lists": self.lists}
@@ -617,6 +618,8 @@ class Poller:
         batches = [ids[i:i + DETAIL_BATCH] for i in range(0, len(ids), DETAIL_BATCH)]
         with concurrent.futures.ThreadPoolExecutor(max_workers=4) as pool:
             pages = list(pool.map(lambda b: self.github.graphql(DETAIL_QUERY, {"ids": b}), batches))
+        # A deleted PR, or one in a deleted repo, reads back as null.
+        self.deleted = {i for batch, data in zip(batches, pages) for i, n in zip(batch, data["nodes"]) if n is None}
         return [snapshot(self.hold_fresh_block(n), viewer) for data in pages for n in data["nodes"]
                 if n and n.get("number")]
 
@@ -644,6 +647,7 @@ class Poller:
         self.lists = lists
         changed = [i for i, n in light.items() if self.signatures.get(i) != signature(n) or blocked_after_approval(n)]
         gone = [i for i in known_open if i not in light]
+        self.deleted = set()
         snaps = self.details(changed + gone, viewer) if viewer else []
         # A read can come back empty, or say blocked when search says clear; the signature
         # wouldn't move when the block lifts, so such a PR keeps none and is read again.
