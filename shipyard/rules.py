@@ -190,7 +190,7 @@ def next_steps(snap, rules, cards=(), now=None):
                         "title": "You pushed since the review" if pushed else
                         "You replied last on every open thread" if open_threads else "You replied since the review"})
         elif rules.get("address_feedback"):
-            out.append({"kind": "address_feedback", "label": f"Address feedback · {len(waiting)}", "tone": "red",
+            out.append({"kind": "address_feedback", "label": f"Address feedback from {_names(waiting)}", "tone": "red",
                         "reviewers": waiting})
     elif snap.get("decision") == "REVIEW_REQUIRED" and not snap.get("draft") and rules.get("rerequest_review"):
         dismissed = [r["author"] for r in snap.get("reviews") or []
@@ -245,6 +245,14 @@ def next_steps(snap, rules, cards=(), now=None):
 
 
 MERGE_STEP = {"kind": "merge", "label": "Merge", "tone": "green"}
+
+
+
+def _names(logins):
+    names = [a.removesuffix("[bot]") for a in logins]
+    if len(names) <= 2:
+        return " and ".join(names)
+    return f"{names[0]} +{len(names) - 1}"
 
 
 def _yours_to_merge(snap, review):

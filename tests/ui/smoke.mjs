@@ -97,10 +97,10 @@ try {
   await page.locator("#repo-select").selectOption("o/r");
   await page.waitForFunction(() => document.querySelector("#list-title").textContent.includes("o/r"));
   await page.waitForSelector('.card[data-key="o/r#105"] .next-row');
-  check((await chipText(page, 101))?.includes("Address feedback · 1"), "changes requested → Address feedback · 1");
+  check((await chipText(page, 101))?.includes("Address feedback from rev"), "changes requested → Address feedback from rev");
   check((await chipText(page, 102))?.includes("Fix CI · rspec"), "failing check → Fix CI · rspec");
   check((await chipText(page, 106))?.includes("Re-request review · 1"), "replied last on every thread → Re-request review · 1");
-  check((await chipText(page, 107))?.includes("Address feedback · 1"), "a comment review on top of changes requested → Address feedback");
+  check((await chipText(page, 107))?.includes("Address feedback from "), "a comment review on top of changes requested → Address feedback");
   check(await page.locator('.card[data-key="o/r#108"] .next-row').count() === 0, "re-requested after changes → no chip, waiting on the reviewer");
   check(await page.locator('.card[data-key^="o/r#10"] .review-badge.changes').count() === 0, "no standalone Changes requested badge");
   check((await chipText(page, 103))?.trim() === "Merge", "approved and green → Merge");
