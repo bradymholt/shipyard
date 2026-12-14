@@ -258,9 +258,13 @@ class NextSteps(unittest.TestCase):
         cr = dict(decision="CHANGES_REQUESTED", reviews=[review("CHANGES_REQUESTED")])
         approved = dict(decision="APPROVED", reviews=[review("APPROVED", body="I'd prefer a Map")])
         cases = [
-            (snap(**cr), ["Address feedback · 1"]),
+            (snap(**cr), ["Address feedback from rev"]),
             (snap(**red), ["Fix CI · rspec"]),
-            (snap(**cr, **red), ["Address feedback · 1", "Fix CI · rspec"]),
+            (snap(**cr, **red), ["Address feedback from rev", "Fix CI · rspec"]),
+            (snap(decision="CHANGES_REQUESTED", reviews=[review("CHANGES_REQUESTED", a) for a in ("ana", "bo")]),
+             ["Address feedback from ana and bo"]),
+            (snap(decision="CHANGES_REQUESTED", reviews=[review("CHANGES_REQUESTED", a) for a in ("ana", "bo", "cy")]),
+             ["Address feedback from ana +2"]),
             (snap(decision="APPROVED"), ["Merge"]),
             (snap(decision="APPROVED", mergeable="CONFLICTING"), ["Resolve conflicts"]),
             ({**snap(), "stack_parent": 7, "behind_parent": 2}, ["Update from #7"]),
