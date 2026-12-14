@@ -32,7 +32,9 @@ DESCRIPTIONS = {"PR_o/r_205": '<p>Bumps <a href="https://example.com/glob">glob<
                  '<details><summary>Release notes</summary><p>Fixes a leak.</p></details>'
                  '<table><thead><tr><th>Before</th><th>After</th></tr></thead><tbody><tr><td>1</td><td>2</td></tr></tbody></table>'
                  '<img src="x" onerror="window.__xss=1"><a href="javascript:window.__xss=1">bad link</a>'
-                 '<script>window.__xss=1</script>'}
+                 '<script>window.__xss=1</script>'
+                 '<ul class="contains-task-list"><li class="task-list-item"><input type="checkbox" disabled checked> Ran tests</li></ul>'
+                 '<p><img src="https://private-user-images.githubusercontent.com/1/2-d2fa4518-d649-4c36-85a2-3d08fae2dff3.png?jwt=x"></p>'}
 
 
 class DemoGitHub(FakeGitHub):

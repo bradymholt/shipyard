@@ -541,6 +541,9 @@ try {
     && await description.locator(".cv-body table td").count() === 2, "the description's HTML renders: details start closed, tables are tables");
   check(!(await page.evaluate(() => window.__xss)) && await description.locator(".cv-body script, .cv-body [onerror], .cv-body a[href^='javascript']").count() === 0
     && (await description.locator(".cv-body").textContent()).includes("bad link"), "scripts, handlers and javascript: links are dropped");
+  check(await description.locator(".cv-body li").textContent() === "☑ Ran tests", "a task list keeps its checkboxes");
+  check((await description.locator(".cv-body img").getAttribute("src"))?.endsWith(encodeURIComponent("https://github.com/user-attachments/assets/d2fa4518-d649-4c36-85a2-3d08fae2dff3")),
+    "a pasted image loads from its unsigned address through the server");
   await description.locator(".cv-body summary").click();
   await description.locator(".cv-body details[open]").waitFor();
   await page.waitForTimeout(50);

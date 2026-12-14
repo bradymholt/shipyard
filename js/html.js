@@ -69,6 +69,7 @@ export function safeHtml(html, openDetails = new Set()) {
     if (n.nodeType === Node.TEXT_NODE) return esc(n.textContent);
     if (n.nodeType !== Node.ELEMENT_NODE) return "";
     const tag = n.tagName.toLowerCase();
+    if (tag === "input" && n.getAttribute("type") === "checkbox") return n.hasAttribute("checked") ? "☑" : "☐";
     if (DROP_TAGS.has(tag)) return "";
     if (!SAFE_TAGS.has(tag)) return walk(n);
     if (tag === "img") {
