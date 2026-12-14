@@ -51,6 +51,44 @@ const htmlImages = (s) => s.replace(/<img\b[^>]*>/gi, (tag) => {
   return src ? `![${tag.match(/\balt\s*=\s*["']([^"'\]]*)/i)?.[1] || ""}](${src})` : tag;
 });
 
+const SAFE_TAGS = new Set(["p", "br", "a", "strong", "b", "em", "i", "del", "s", "code", "pre", "blockquote", "ul", "ol", "li",
+  "h1", "h2", "h3", "h4", "h5", "h6", "hr", "details", "summary", "img", "table", "thead", "tbody", "tr", "th", "td", "kbd", "sup", "sub"]);
+const DROP_TAGS = new Set(["script", "style", "iframe", "object", "embed", "form", "input", "button", "textarea", "select", "svg", "math", "template"]);
+const httpUrl = (url) => (/^https?:\/\//i.test(url || "") ? url : "");
+// GitHub signs pasted images with a token that lasts minutes; the original address doesn't expire.
+const unsigned = (url) => {
+  const m = url.match(/^https:\/\/private-user-images\.githubusercontent\.com\/\d+\/\d+-([0-9a-f-]{36})\.\w+\?/);
+  return m ? `https://github.com/user-attachments/assets/${m[1]}` : url;
+};
+
+// GitHub's rendered HTML for a PR, rebuilt from an allowlist: it's someone else's writing on a page that can merge.
+export function safeHtml(html, openDetails = new Set()) {
+  const doc = new DOMParser().parseFromString(String(html ?? ""), "text/html");
+  let details = 0;
+  const walk = (node) => [...node.childNodes].map((n) => {
+    if (n.nodeType === Node.TEXT_NODE) return esc(n.textContent);
+    if (n.nodeType !== Node.ELEMENT_NODE) return "";
+    const tag = n.tagName.toLowerCase();
+    if (DROP_TAGS.has(tag)) return "";
+    if (!SAFE_TAGS.has(tag)) return walk(n);
+    if (tag === "img") {
+      const src = httpUrl(n.getAttribute("src"));
+      return src ? `<img class="md-img" src="${esc(imageSrc(unsigned(src)))}" alt="${esc(n.getAttribute("alt") || "")}" loading="lazy">` : "";
+    }
+    if (tag === "br" || tag === "hr") return `<${tag}>`;
+    if (tag === "a") {
+      const href = httpUrl(n.getAttribute("href"));
+      return href ? `<a href="${esc(unsigned(href))}" target="_blank" rel="noopener">${walk(n)}</a>` : walk(n);
+    }
+    if (tag === "details") {
+      const i = details++;
+      return `<details data-details="${i}"${openDetails.has(i) ? " open" : ""}>${walk(n)}</details>`;
+    }
+    return `<${tag}>${walk(n)}</${tag}>`;
+  }).join("");
+  return walk(doc.body);
+}
+
 // Inline Markdown on one line of text. Code spans come out first so nothing inside them is formatted;
 // everything else is escaped before any tag is added, and links only go to http(s) URLs.
 function mdInline(s) {

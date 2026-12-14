@@ -1,6 +1,6 @@
 // The PR sidebar: next steps, proposals, and the conversation.
 import { $, saveStoredSet, state, storedSet } from "./base.js";
-import { AGENT_ICONS, agoSpan, BACK_ICON, busy, CLOSE_ICON, DEFAULT_AGENT_ICON, esc, fmtCode, fmtMarkdown, GITHUB_ICON, LANE_CHEVRON, showError } from "./html.js";
+import { AGENT_ICONS, agoSpan, BACK_ICON, busy, CLOSE_ICON, DEFAULT_AGENT_ICON, esc, fmtCode, fmtMarkdown, GITHUB_ICON, safeHtml, LANE_CHEVRON, showError } from "./html.js";
 import { apiCall, apiGet, automationHeld, saveSetting, worktreeFor } from "./server.js";
 import { applyServerPrs, prKey } from "./data.js";
 import { agentName, serverPr, serverSteps, failingChecks, findPr, fromOthers, isBot, isReviewPr, markChecksRunning, markMerged, markSeen, markRequested, markReviewed, REVIEW_STATES, rollupState, stageOf } from "./prs.js";
@@ -21,6 +21,7 @@ const shownDiffs = new Set();   // proposals whose diff was shown; Apply fix wai
 const detailCache = new Map();  // key -> { updatedAt, loading, data, error }
 const replying = new Set();     // comment ids with an open reply box
 const longOpen = new Set();     // comment ids shown in full
+const detailsOpen = new Map();  // PR key -> which of its description's <details> are open
 const earlierShown = new Set(); // PR keys showing the whole conversation
 const answered = new Map();     // comment id -> the reply you just posted, shown until the sidebar closes
 
@@ -678,11 +679,11 @@ function descriptionOpen() {
 
 function descriptionSection(pr) {
   if (!isReviewPr(pr)) return "";
-  const body = (detailCache.get(prKey(pr))?.data?.body || "").replace(/<!--[\s\S]*?-->/g, "").trim();
-  if (!body) return "";
+  const body = detailCache.get(prKey(pr))?.data?.bodyHTML || "";
+  if (!body.trim()) return "";
   const open = descriptionOpen();
   return `<div class="sb-section"><button type="button" class="sb-h cv-toggle${open ? "" : " collapsed"}" data-description-toggle
-    aria-expanded="${open}">${LANE_CHEVRON}Description</button>${open ? `<div class="cv-body">${fmtMarkdown(body)}</div>` : ""}</div>`;
+    aria-expanded="${open}">${LANE_CHEVRON}Description</button>${open ? `<div class="cv-body">${safeHtml(body, detailsOpen.get(prKey(pr)))}</div>` : ""}</div>`;
 }
 
 const AUTO_BY = { review: "Set by the pre-review", you: "Set by you" };
@@ -803,6 +804,14 @@ $("#sidebar").addEventListener("change", async (e) => {
   }
   if (t.dataset.mergeOnApprove !== undefined) localStorage.setItem(MERGE_ON_APPROVE_KEY, t.checked ? "1" : "0");
 });
+
+$("#sidebar").addEventListener("toggle", (e) => {
+  const i = e.target.dataset?.details;
+  if (i === undefined || !sidebarKey) return;
+  const open = detailsOpen.get(sidebarKey) || new Set();
+  if (e.target.open) open.add(Number(i)); else open.delete(Number(i));
+  detailsOpen.set(sidebarKey, open);
+}, true);
 
 $("#sidebar").addEventListener("click", async (e) => {
   const t = (sel) => e.target.closest(sel);

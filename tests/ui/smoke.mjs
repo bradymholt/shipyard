@@ -536,7 +536,18 @@ try {
   check(!(await page.evaluate(() => window.__dashboard.state.serverState.prs["o/r#205"].session)), "a PR you only commented on has no session yet");
   const description = sb.locator(".sb-section:has([data-description-toggle])");
   await description.locator(".cv-body").waitFor({ timeout: 5000 }).catch(() => {});
-  check((await description.locator(".cv-body").textContent().catch(() => "")) === "Does a thing.", "a PR you review shows its description");
+  check((await description.locator(".cv-body p").first().textContent().catch(() => "")) === "Bumps glob.", "a PR you review shows its description");
+  check(await description.locator(".cv-body details:not([open]) summary").textContent() === "Release notes"
+    && await description.locator(".cv-body table td").count() === 2, "the description's HTML renders: details start closed, tables are tables");
+  check(!(await page.evaluate(() => window.__xss)) && await description.locator(".cv-body script, .cv-body [onerror], .cv-body a[href^='javascript']").count() === 0
+    && (await description.locator(".cv-body").textContent()).includes("bad link"), "scripts, handlers and javascript: links are dropped");
+  await description.locator(".cv-body summary").click();
+  await description.locator(".cv-body details[open]").waitFor();
+  await page.waitForTimeout(50);
+  await page.keyboard.press("Escape");
+  await page.locator('.card[data-key="o/r#205"] .card-meta').click();
+  check(await description.locator(".cv-body details[open]").count() === 1, "an opened details stays open");
+  if (shots) await page.screenshot({ path: `${shots}/description.png` });
   await description.locator("[data-description-toggle]").click();
   check(await description.locator(".cv-body").count() === 0, "the description collapses");
   await description.locator("[data-description-toggle]").click();

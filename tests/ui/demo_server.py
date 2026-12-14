@@ -28,6 +28,13 @@ from shipyard.config import REPO_DIR, validate_config  # noqa: E402
 from shipyard.server import Handler  # noqa: E402
 
 
+DESCRIPTIONS = {"PR_o/r_205": '<p>Bumps <a href="https://example.com/glob">glob</a>.</p>'
+                 '<details><summary>Release notes</summary><p>Fixes a leak.</p></details>'
+                 '<table><thead><tr><th>Before</th><th>After</th></tr></thead><tbody><tr><td>1</td><td>2</td></tr></tbody></table>'
+                 '<img src="x" onerror="window.__xss=1"><a href="javascript:window.__xss=1">bad link</a>'
+                 '<script>window.__xss=1</script>'}
+
+
 class DemoGitHub(FakeGitHub):
     """Applies the merges, reviews, and review requests the smoke test makes, since the server
     re-reads a PR right after an action, and answers the merged-history and timeline reads."""
@@ -106,7 +113,7 @@ class DemoGitHub(FakeGitHub):
         if "node(id:" in query:
             d = self.drafts.get(variables["id"])
             return {"node": {
-                "body": (self.nodes.get(variables["id"]) or {}).get("body", ""),
+                "bodyHTML": DESCRIPTIONS.get(variables["id"], "<p>Does a thing.</p>"),
                 **({"suggestedReviewers": [{"reviewer": {"login": "ana"}}],
                     "repository": {"assignableUsers": {"nodes": [{"login": "me"}, {"login": "raj"}]}}}
                    if variables.get("draft") else {}),
