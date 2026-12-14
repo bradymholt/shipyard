@@ -46,7 +46,7 @@ class FakeGitHub:
             return {"viewer": {"login": VIEWER},
                     "search": {"pageInfo": {"hasNextPage": False}, "nodes": copy.deepcopy(nodes)}}
         if "nodes(ids" in query:
-            return {"nodes": [copy.deepcopy(self.nodes[i]) for i in variables["ids"]]}
+            return {"nodes": [copy.deepcopy(self.nodes.get(i)) for i in variables["ids"]]}
         if "ref(qualifiedName" in query:
             return {"repository": {"ref": {"target": {"statusCheckRollup": {"contexts": {"nodes": self.base_contexts}}}}}}
         self.calls.append(("graphql", query.split("(")[0].split()[-1], variables))
@@ -340,6 +340,16 @@ class PageState(OrchestratorCase):
         self.assertEqual(self.comp.db.card(card)["status"], "open")
         node["reviewRequests"] = {"nodes": []}
         self.assertTrue(self.poll()["o/r#1"]["dropped"])
+
+    def test_a_deleted_pr_goes_with_its_cards(self):
+        node = pr_node(draft=True)
+        self.gh.put(node, "author:@me")
+        self.poll()
+        self.comp.db.add_card("o/r#1", {"kind": "pass", "pass": "pre_review", "head": node["headRefOid"]})
+        self.gh.lists["author:@me"] = []
+        del self.gh.nodes[node["id"]]
+        self.assertNotIn("o/r#1", self.poll())
+        self.assertEqual((self.comp.db.pr("o/r#1"), self.comp.db.cards("o/r#1")), (None, []))
 
     def test_a_review_you_just_submitted_stays_listed_until_search_catches_up(self):
         node = pr_node(author="alice", requested=["me"])

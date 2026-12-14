@@ -171,6 +171,16 @@ class State:
                    "snapshot = excluded.snapshot, seen = excluded.seen",
                    (snap["key"], snap["id"], json.dumps(snap), time.time()))
 
+    def forget_nodes(self, node_ids):
+        if not node_ids:
+            return
+        marks = ",".join("?" * len(node_ids))
+        with self.lock:
+            keys = [r[0] for r in self.db.execute(f"SELECT key FROM prs WHERE node_id IN ({marks})", tuple(node_ids))]
+            for table in ("prs", *PER_PR_TABLES):
+                self.db.execute(f"DELETE FROM {table} WHERE key IN ({','.join('?' * len(keys))})", keys)
+            self.db.commit()
+
     def open_node_ids(self):
         """Open PRs still on one of your lists; a PR that dropped off every list (say a
         review request was withdrawn) is read once more, then left alone. A recently

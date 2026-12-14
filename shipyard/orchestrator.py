@@ -336,6 +336,7 @@ class Orchestrator:
         self.refresh_worktrees()  # local, so it stays current while GitHub is unreachable
         viewer, snaps, listed = self.poller.poll(self.db.open_node_ids())
         self.viewer = viewer
+        self.db.forget_nodes(self.poller.deleted)
         for snap in snaps:
             # Search can drop a PR from one poll's results; the re-read says whether you're still on it.
             involved = snap["mine"] or snap.get("requested_me") or snap.get("owner_review") or snap.get("my_review")
