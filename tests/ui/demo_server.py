@@ -106,6 +106,7 @@ class DemoGitHub(FakeGitHub):
         if "node(id:" in query:
             d = self.drafts.get(variables["id"])
             return {"node": {
+                "body": (self.nodes.get(variables["id"]) or {}).get("body", ""),
                 **({"suggestedReviewers": [{"reviewer": {"login": "ana"}}],
                     "repository": {"assignableUsers": {"nodes": [{"login": "me"}, {"login": "raj"}]}}}
                    if variables.get("draft") else {}),
