@@ -103,6 +103,8 @@ try {
   check((await chipText(page, 107))?.includes("Address feedback from "), "a comment review on top of changes requested → Address feedback");
   check(await page.locator('.card[data-key="o/r#108"] .next-row').count() === 0, "re-requested after changes → no chip, waiting on the reviewer");
   check(await page.locator('.card[data-key^="o/r#10"] .review-badge.changes').count() === 0, "no standalone Changes requested badge");
+  check(await page.locator('.card[data-key="o/r#114"]').count() === 1 && await page.locator('.card[data-key="o/r#114"] .review-badge').count() === 0,
+    "approved, CI running, review re-requested → no Approved badge");
   check((await chipText(page, 103))?.trim() === "Merge", "approved and green → Merge");
   check((await chipText(page, 109))?.includes("Reply to approval · 1"), "approved with comments, auto-merge on → Reply to approval · 1");
   check(await chipText(page, 104) === "Mark ready" && await page.locator('.card[data-key="o/r#104"] .next-row.optional').count() === 1,

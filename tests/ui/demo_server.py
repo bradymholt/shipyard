@@ -223,6 +223,8 @@ def main():
                    reviews=[{"state": "COMMENTED", "author": "rev"}],
                    threads=[{"body": "Done?", "author": "me"}, {"body": "Not yet", "author": "rev"}]), "author:@me")
     gh.put(pr_node(108, head="h108", branch="me/flag", decision="CHANGES_REQUESTED", requested=["rev"]), "author:@me")
+    gh.put(pr_node(114, head="h114", branch="me/copy", decision="APPROVED", ci="PENDING", requested=["jm"],
+                   standing=[("APPROVED", "jm")]), "author:@me")
     fork = pr_node(206, author="fay", head="h206", branch="fay/first-pr", requested=["me"], ci=None, updated=ago(hours=2))
     fork["isCrossRepository"] = True
     gh.put(fork, "review-requested:@me")
