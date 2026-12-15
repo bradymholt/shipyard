@@ -145,6 +145,16 @@ class Snapshot(unittest.TestCase):
         node["reviewRequests"]["nodes"] = [{"requestedReviewer": {"__typename": "Team", "slug": "web"}}]
         self.assertEqual(snapshot(node, VIEWER)["requested"], ["team:web"])
 
+    def test_skips_suites_and_checks_github_returns_as_null(self):
+        node = pr_node(ci="FAILURE", contexts=[check_run("rspec", "FAILURE")],
+                       queued=[("CI", 7, "2026-10-20T09:30:00Z")])
+        commit = node["commits"]["nodes"][0]["commit"]
+        commit["checkSuites"]["nodes"].insert(0, None)
+        commit["statusCheckRollup"]["contexts"]["nodes"].insert(0, None)
+        s = snapshot(node, VIEWER)
+        self.assertEqual([r["run_id"] for r in s["queued_runs"]], [7])
+        self.assertEqual([c["name"] for c in s["failing"]], ["rspec"])
+
     def test_page_shape(self):
         node = pr_node(contexts=[check_run("lint", "SUCCESS"), check_run("rspec", "FAILURE")], comments=[{"author": "rev"}],
                        reviews=[{"state": "APPROVED", "author": "rev", "body": "lgtm"}],

@@ -199,6 +199,11 @@ def branch_rules(node):
     return ((node.get("baseRef") or {}).get("rules") or {}).get("nodes") or []
 
 
+def present(conn):
+    """A connection's nodes less the nulls GitHub returns for ones the token can't read."""
+    return [n for n in (conn or {}).get("nodes") or [] if n]
+
+
 def run_of(ctx):
     return (ctx.get("checkSuite") or {}).get("workflowRun") or {}
 
@@ -242,7 +247,7 @@ def is_failing(ctx):
 def current_checks(rollup):
     """The rollup's checks less any run a later run of the same workflow job replaced, and less
     the jobs a later run of the workflow cancelled before it has reached them itself."""
-    nodes = ((rollup or {}).get("contexts") or {}).get("nodes") or []
+    nodes = present((rollup or {}).get("contexts"))
 
     def key(ctx):
         if ctx.get("__typename") != "CheckRun" or not ctx.get("databaseId"):
@@ -289,10 +294,11 @@ def ci_state(rollup):
     adding a label reruns a label check."""
     rollup = rollup or {}
     state, contexts = rollup.get("state"), rollup.get("contexts") or {}
-    if state not in ("FAILURE", "ERROR") or len(contexts.get("nodes") or []) < (contexts.get("totalCount") or 0):
+    nodes = present(contexts)
+    if state not in ("FAILURE", "ERROR") or len(nodes) < (contexts.get("totalCount") or 0):
         return state
     current = current_checks(rollup)
-    replaced = [c for c in contexts.get("nodes") or [] if not any(c is k for k in current)]
+    replaced = [c for c in nodes if not any(c is k for k in current)]
     if any(is_failing(c) for c in current) or not any(is_failing(c) for c in replaced):
         return state
     running = any((c.get("status") if c.get("__typename") == "CheckRun" else c.get("state")) in RUNNING
@@ -354,7 +360,7 @@ def unexplained_block(node):
 def queued_runs(commit):
     """The latest queued run of each workflow; one event can queue a workflow several times."""
     latest = {}
-    for suite in (commit.get("checkSuites") or {}).get("nodes") or []:
+    for suite in present(commit.get("checkSuites")):
         run = suite.get("workflowRun")
         if not run or suite.get("status") not in ("QUEUED", "WAITING", "PENDING", "REQUESTED"):
             continue
