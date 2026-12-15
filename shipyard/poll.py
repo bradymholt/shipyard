@@ -50,7 +50,7 @@ DETAIL_FIELDS = """
   reviewRequests(first: 20) { nodes { requestedReviewer {
     __typename ... on User { login avatarUrl } ... on Bot { login avatarUrl } ... on Team { slug name } } } }
   latestReviews(first: 20) { nodes { databaseId state submittedAt body author { __typename login avatarUrl } commit { oid } } }
-  latestOpinionatedReviews(first: 20) { nodes { state author { login } } }
+  latestOpinionatedReviews(first: 20) { nodes { databaseId state submittedAt body author { __typename login } commit { oid } } }
   pendingReviews: reviews(first: 10, states: [PENDING]) { nodes { author { login } } }
   reviewThreads(first: 50) { nodes {
     id isResolved isOutdated path line
@@ -383,6 +383,8 @@ def page_pr(node):
     comments = node.get("comments") or {}
     return {
         **{k: node.get(k) for k in PAGE_FIELDS},
+        "latestOpinionatedReviews": {"nodes": [{"state": r.get("state"), "author": r.get("author")}
+                                               for r in (node.get("latestOpinionatedReviews") or {}).get("nodes") or []]},
         "latestReviews": {"nodes": [{"state": r.get("state"), "author": r.get("author"), "commit": r.get("commit"),
                                      "submittedAt": r.get("submittedAt"), "hasBody": bool((r.get("body") or "").strip())}
                                     for r in (node.get("latestReviews") or {}).get("nodes") or []]},
@@ -421,8 +423,13 @@ def snapshot(node, viewer):
         elif item.get("__typename") == "ReviewDismissedEvent":
             dismissed_from[(item.get("review") or {}).get("databaseId")] = item.get("previousReviewState")
     author = (node.get("author") or {}).get("login")
+    latest = (node.get("latestReviews") or {}).get("nodes") or []
+    listed = {(r.get("author") or {}).get("login") for r in latest}
+    # GitHub drops a re-requested reviewer from latestReviews, though their approval still stands.
+    latest = latest + [r for r in (node.get("latestOpinionatedReviews") or {}).get("nodes") or []
+                       if r.get("state") == "APPROVED" and (r.get("author") or {}).get("login") not in listed]
     reviews = []
-    for r in (node.get("latestReviews") or {}).get("nodes") or []:
+    for r in latest:
         login = (r.get("author") or {}).get("login")
         if login and login != author:
             reviews.append({"id": r.get("databaseId"), "state": r.get("state"), "author": login,
