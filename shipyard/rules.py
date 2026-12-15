@@ -179,16 +179,18 @@ def next_steps(snap, rules, cards=(), now=None):
         pushed = all(commits.get(a) and commits[a] != snap.get("head") for a in waiting)
         open_threads = [t for t in snap.get("threads") or [] if not t.get("resolved")]
         if open_threads:
-            replied = all((t.get("comments") or [{}])[-1].get("author") == snap.get("viewer") for t in open_threads)
+            # A push answers only the threads it made outdated.
+            ready = all(t.get("outdated") or (t.get("comments") or [{}])[-1].get("author") == snap.get("viewer")
+                        for t in open_threads)
         else:
             submitted = {r["author"]: r.get("submitted") or "" for r in snap.get("reviews") or []}
-            replied = all(any(c.get("author") == snap.get("viewer") and (c.get("created") or "") > submitted.get(a, "")
-                              for c in snap.get("comments") or []) for a in waiting)
-        if (pushed or replied) and rules.get("rerequest_review"):
+            ready = pushed or all(any(c.get("author") == snap.get("viewer") and (c.get("created") or "") > submitted.get(a, "")
+                                      for c in snap.get("comments") or []) for a in waiting)
+        if ready and rules.get("rerequest_review"):
             out.append({"kind": "rerequest_review", "label": f"Re-request review · {len(waiting)}", "tone": "gold",
                         "reviewers": waiting,
-                        "title": "You pushed since the review" if pushed else
-                        "You replied last on every open thread" if open_threads else "You replied since the review"})
+                        "title": "Every open thread has your reply or is outdated" if open_threads else
+                        "You pushed since the review" if pushed else "You replied since the review"})
         elif rules.get("address_feedback"):
             out.append({"kind": "address_feedback", "label": f"Address feedback from {_names(waiting)}", "tone": "red",
                         "reviewers": waiting})
@@ -291,12 +293,14 @@ def reactions(event, snap, rules):
     out = []
     if name == "pr_opened":
         out.append({"do": "pin"})
-    elif name == "pushed_after_feedback" and rules.get("rerequest_review"):
-        reviewers = event["data"].get("reviewers") or []
-        out.append({"do": "propose", "action": "rerequest_review",
-                    "title": f"Re-request {', '.join(reviewers)}'s review",
-                    "reason": "You pushed after changes were requested.",
-                    "payload": {"reviewers": reviewers}})
+    elif name == "pushed_after_feedback":
+        ready = _rerequest_ready(snap, rules)
+        reviewers = [r for r in event["data"].get("reviewers") or [] if r in ready]
+        if reviewers:
+            out.append({"do": "propose", "action": "rerequest_review",
+                        "title": f"Re-request {', '.join(reviewers)}'s review",
+                        "reason": "You pushed after changes were requested.",
+                        "payload": {"reviewers": reviewers}})
     elif name == "merged" and events.approval_feedback(snap, rules.get("image_sign_off", True)):
         out.append({"do": "close_cards", "except": ["feedback"]})
     elif name in ("merged", "closed"):
@@ -322,6 +326,9 @@ def card_is_stale(card, snap, rules):
         return True
     if card.get("action") == "rerequest_review":
         wanted = set((card.get("payload") or {}).get("reviewers") or [])
-        waiting = set(events.requesters(snap, rules.get("image_sign_off", True))) - set(snap.get("requested") or [])
-        return bool(wanted) and not wanted & waiting
+        return bool(wanted) and not wanted & set(_rerequest_ready(snap, rules))
     return False
+
+
+def _rerequest_ready(snap, rules):
+    return [a for s in next_steps(snap, rules) if s["kind"] == "rerequest_review" for a in s.get("reviewers") or []]

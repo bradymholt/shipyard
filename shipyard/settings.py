@@ -155,7 +155,7 @@ FIELDS = [
            help="When your PR is a draft, with an option to request a reviewer first."),
     _field("rules", ("rules", "rerequest_review"), "switch", "Re-request review",
            lambda cfg: cfg["rules"]["rerequest_review"],
-           help="When you've pushed or replied after changes were requested, or an approval was dismissed."),
+           help="When you've replied to or changed the code under every open thread (or pushed or replied, with none open), or an approval was dismissed."),
     _field("rules", ("rules", "nudge"), "switch", "Nudge", lambda cfg: cfg["rules"]["nudge"] is not False,
            help="When your PR has waited on reviewers for a while.",
            sentence="When your PR has waited on reviewers for {after_hours} hours."),
