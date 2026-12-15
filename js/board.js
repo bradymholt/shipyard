@@ -383,12 +383,12 @@ function prCard(pr, parent, showAutoMerge = false, reviewMode = false) {
   const chip = nextRowHtml(pr);
   // The Next row names the next step for changes requested or approved-but-red, so the
   // state badge would only repeat it. Once review is re-requested, the PR is waiting on
-  // the reviewer, and "Changes requested" would read as yours to act on.
+  // the reviewer: "Changes requested" would read as yours to act on, and "Approved" as done.
   const waitingOnReview = awaitingReview(pr);
   const nextKind = nextChip(pr)?.kind;
   const badge = reviewMode
     ? nextKind === "review" || nextKind === "re_review" ? "" : viewerReviewBadge(pr)
-    : !chip && ((pr.reviewDecision === "CHANGES_REQUESTED" && !waitingOnReview) ||
+    : !chip && !waitingOnReview && (pr.reviewDecision === "CHANGES_REQUESTED" ||
         (pr.reviewDecision === "APPROVED" && !ciOk(pr)))
       ? reviewBadge(pr)
       : "";
