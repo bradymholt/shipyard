@@ -108,7 +108,8 @@ class DeriveMine(unittest.TestCase):
                  reviews=[review("COMMENTED", "claude", bot=True)],
                  threads=[{"body": "Rename this", "author": "jm"}, {"body": "Nit", "author": "claude"}])
         steps = rules.next_steps(s, RULES)
-        self.assertEqual((steps[0]["label"], steps[0]["reviewers"]), ("Address feedback from claude and jm", ["claude", "jm"]))
+        self.assertEqual((steps[0]["label"], steps[0]["reviewers"], steps[0]["approvers"]),
+                         ("Address feedback from claude and jm", ["claude"], ["jm"]))
         self.assertNotIn("Reply to approval · 1", [x["label"] for x in steps])
 
     def test_an_image_only_approval_is_a_sign_off_unless_turned_off(self):
