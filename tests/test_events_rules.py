@@ -103,6 +103,15 @@ class DeriveMine(unittest.TestCase):
         self.assertEqual(derive(body, snap(head="bbb", **approved,
                                            reviews=[review("APPROVED", id=1, commit="aaa", body="Prefer a map")])), [])
 
+    def test_a_re_requested_approvers_threads_join_address_feedback(self):
+        s = snap(decision="APPROVED", requested=["jm"], standing=[("APPROVED", "jm")],
+                 reviews=[review("COMMENTED", "claude", bot=True)],
+                 threads=[{"body": "Rename this", "author": "jm"}, {"body": "Nit", "author": "claude"}])
+        steps = rules.next_steps(s, RULES)
+        self.assertEqual((steps[0]["label"], steps[0]["reviewers"], steps[0]["approvers"]),
+                         ("Address feedback from claude and jm", ["claude"], ["jm"]))
+        self.assertNotIn("Reply to approval · 1", [x["label"] for x in steps])
+
     def test_an_image_only_approval_is_a_sign_off_unless_turned_off(self):
         gif = snap(decision="APPROVED", reviews=[review("APPROVED", id=1, body='<img alt="Image" src="https://x/y" />')])
         self.assertEqual(names(derive(snap(), gif)), ["approved"])

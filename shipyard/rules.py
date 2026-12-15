@@ -208,7 +208,11 @@ def next_steps(snap, rules, cards=(), now=None):
             out.append({"kind": "ask_approval", "label": "Ask for approval", "tone": "gold", "reviewers": signed,
                         "title": "Signed off in a comment, but the PR still needs an approval to merge"})
     approval = _approval_step(snap, rules)
-    if approval:
+    feedback = next((s for s in out if s["kind"] == "address_feedback"), None)
+    if approval and feedback:
+        feedback["approvers"] = approval["reviewers"]
+        feedback["label"] = f"Address feedback from {_names(feedback['reviewers'] + feedback['approvers'])}"
+    elif approval:
         out.append(approval)
     conflicting = snap.get("mergeable") == "CONFLICTING"
     if conflicting and rules.get("resolve_conflicts"):

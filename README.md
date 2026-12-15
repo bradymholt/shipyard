@@ -190,7 +190,7 @@ Most rules gate one next step. Set a rule to `false` to drop its step and any pa
 
 | Rule | What it does | Options |
 |---|---|---|
-| `address_feedback` | Address feedback when a reviewer is waiting on you; Reply to approval when an approval asks for something | |
+| `address_feedback` | Address feedback when a reviewer is waiting on you, naming any approver whose comments wait too; Reply to approval when only an approval asks for something | |
 | `rerequest_review` | Re-request review once you've replied to or changed the code under every open thread (or pushed or replied, with none open) | |
 | `resolve_conflicts` | Resolve conflicts when your PR conflicts with its base | |
 | `mark_ready` | Mark a draft ready for review, optionally requesting a reviewer first | |

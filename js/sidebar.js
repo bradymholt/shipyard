@@ -523,7 +523,8 @@ function derivedCardHtml(pr, chip, first = true) {
     const open = serverPr(pr)?.openThreads || 0;
     const verb = chip.approval ? "approved with comments"
       : pr.reviewDecision === "CHANGES_REQUESTED" ? "requested changes" : "left review comments";
-    body = `${chip.reviewers.join(", ")} ${verb}${open ? ` · ${open} open thread${open === 1 ? "" : "s"}` : ""}.`;
+    const approved = chip.approvers?.length ? `; ${chip.approvers.join(", ")} approved with comments` : "";
+    body = `${chip.reviewers.join(", ")} ${verb}${approved}${open ? ` · ${open} open thread${open === 1 ? "" : "s"}` : ""}.`;
     actionsHtml = (chip.approval ? afterApprovalButton(pr) : "") + promptButton(pr, "Address", chip.approval ? "" : "primary")
       + (chip.approval ? "" : rerequest);
   } else if (chip.kind === "resolve_conflicts") {
