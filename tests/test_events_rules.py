@@ -83,6 +83,13 @@ class DeriveMine(unittest.TestCase):
         self.assertEqual(rules.next_steps(snap(requested=["rev"], **body), RULES), [])
         self.assertEqual(derive(snap(), snap(reviews=[review("COMMENTED", id=1, body="Thanks!")])), [])
 
+    def test_a_push_leaves_unanswered_threads_to_address(self):
+        pushed = dict(reviews=[review("COMMENTED", id=1, commit="old")])
+        waiting = snap(threads=[{"body": "Should this have a cap?"}], **pushed)
+        self.assertEqual([s["kind"] for s in rules.next_steps(waiting, RULES)], ["address_feedback"])
+        outdated = snap(threads=[{"body": "Nit", "outdated": True}], **pushed)
+        self.assertEqual([s["kind"] for s in rules.next_steps(outdated, RULES)], ["rerequest_review"])
+
     def test_an_approval_with_comments_is_feedback(self):
         approved = dict(decision="APPROVED")
         self.assertEqual(names(derive(snap(), snap(**approved, reviews=[review("APPROVED", body="LGTM 🚀")]))),
@@ -241,11 +248,14 @@ class Reactions(unittest.TestCase):
         self.assertEqual(out[1]["pass"], "pre_review")
 
     def test_re_request_proposal(self):
-        out = rules.reactions(self.ev("pushed_after_feedback", reviewers=["jm"]), snap(), RULES)
+        pushed = snap(reviews=[review("COMMENTED", "jm", body="Please rename this", commit="old")])
+        out = rules.reactions(self.ev("pushed_after_feedback", reviewers=["jm"]), pushed, RULES)
         self.assertEqual(out[0]["action"], "rerequest_review")
         self.assertEqual(out[0]["payload"], {"reviewers": ["jm"]})
         self.assertEqual(rules.reactions(self.ev("pushed_after_feedback", reviewers=["jm"]),
-                                         snap(), validate_rules({"rerequest_review": False})), [])
+                                         pushed, validate_rules({"rerequest_review": False})), [])
+        unanswered = snap(reviews=[review("COMMENTED", "jm", commit="old")], threads=[{"body": "Why?", "author": "jm"}])
+        self.assertEqual(rules.reactions(self.ev("pushed_after_feedback", reviewers=["jm"]), unanswered, RULES), [])
 
     def test_merged_closes_cards(self):
         out = rules.reactions(self.ev("merged"), snap(state="MERGED"), RULES)
@@ -389,8 +399,9 @@ class StaleCards(unittest.TestCase):
 
     def test_rerequest_card_goes_once_requested(self):
         card = {"action": "rerequest_review", "payload": {"reviewers": ["jm"]}}
-        feedback = [review("COMMENTED", "jm", body="Please rename this")]
+        feedback = [review("COMMENTED", "jm", body="Please rename this", commit="old")]
         self.assertFalse(stale(card, snap(reviews=feedback)))
+        self.assertTrue(stale(card, snap(reviews=feedback, threads=[{"body": "Why?", "author": "jm"}])))
         self.assertTrue(stale(card, snap(reviews=feedback, requested=["jm"])))
         self.assertTrue(stale(card, snap(reviews=[review("APPROVED", "jm")])))
 
