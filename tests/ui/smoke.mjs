@@ -422,6 +422,11 @@ try {
   check(await page.locator('.card[data-key="o/r#203"]').count() === 1, "a comment after your changes request keeps the PR on Reviews");
   check((await page.locator('.card[data-key="o/r#203"] .review-badge').allTextContents()).some((t) => t.includes("Author replied · 1 of 3")),
     "an author's thread reply counts only when it came after your latest review");
+  await page.locator('.card[data-key="o/r#203"] .card-meta').click();
+  await page.waitForSelector("#sidebar .cv-parent");
+  check((await page.locator("#sidebar .cv-parent .cv-body").allTextContents()).some((t) => t.trim() === "Rename this"),
+    "a thread reply shows the comment it answers");
+  await page.keyboard.press("Escape");
   check((await page.locator('.card.merged[data-key="o/r#97"] .review-badge').allTextContents()).some((t) => t.includes("Author replied")),
     "an author's reply after merge shows Author replied on the Recently merged card");
   check((await page.locator('.card.merged[data-key="o/r#96"] .review-badge').allTextContents()).some((t) => t.includes("Author replied")),
