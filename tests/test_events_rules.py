@@ -271,6 +271,24 @@ class Reactions(unittest.TestCase):
         self.assertEqual([o["do"] for o in out], ["close_cards"])
 
 
+class AfterClose(unittest.TestCase):
+    MERGED = dict(state="MERGED", merged_at="2026-10-20T10:00:00Z")
+
+    def labels(self, **kw):
+        return [x["label"] for x in rules.next_steps(snap(**self.MERGED, **kw), RULES)]
+
+    def test_a_comment_after_the_merge_waits_for_your_reply(self):
+        late = {"author": "rev", "at": "2026-10-21T10:00:00Z"}
+        self.assertEqual(self.labels(comments=[late]), ["Reply to comments after merge from rev"])
+        self.assertEqual(self.labels(threads=[{"body": "Link the run?", **late}]),
+                         ["Reply to comments after merge from rev"])
+        self.assertEqual(self.labels(comments=[late, {"author": "me", "at": "2026-10-21T11:00:00Z"}]), [])
+
+    def test_bots_and_comments_before_the_merge_need_no_reply(self):
+        self.assertEqual(self.labels(comments=[{"author": "ci-bot", "at": "2026-10-21T10:00:00Z"},
+                                               {"author": "rev", "at": "2026-10-19T10:00:00Z"}]), [])
+
+
 class NextSteps(unittest.TestCase):
     def test_each_state_gets_its_steps_in_order(self):
         red = dict(ci="FAILURE", contexts=[check_run("rspec", "FAILURE")])

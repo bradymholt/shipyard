@@ -304,6 +304,27 @@ class Orchestrator:
         if recent != self.recent_merged:
             self.recent_merged = recent
             self.merged_version += 1
+        try:
+            self.reread_closed(recent["mine"] + self.poller.recent_closed())
+        except Exception as e:
+            print(f"Warning: reading closed PRs failed: {e}")
+
+    def reread_closed(self, prs):
+        """Read again your merged or closed PRs that changed since Shipyard last read them,
+        so a comment after the merge or close shows as a next step. They're saved without
+        events: nothing reacts to a closed PR but its steps."""
+        stale = []
+        for pr in prs:
+            if not self.viewer or (pr.get("author") or {}).get("login") != self.viewer:
+                continue
+            snap = self.db.pr(f"{pr['repository']['nameWithOwner']}#{pr['number']}")
+            since = snap.get("updated") if snap else pr.get("mergedAt") or pr.get("closedAt")
+            if (pr.get("updatedAt") or "") > (since or ""):
+                stale.append(pr["id"])
+        for snap in self.poller.details(stale, self.viewer) if stale else []:
+            # The poll sees a PR close itself, and reacts to it.
+            if snap["state"] != "OPEN" and (self.db.pr(snap["key"]) or {}).get("state") != "OPEN":
+                self.db.save_pr(snap)
 
     # ---------- publishing
     def publish(self):
@@ -1303,7 +1324,7 @@ class Orchestrator:
     def dismiss_approval(self, key):
         self.snapshot_or_error(key)
         self.db.dismiss_approval(key)
-        self.db.log(key, "dismissed the reply to approval")
+        self.db.log(key, "dismissed the reply")
         self.publish()
         return {"ok": True}
 

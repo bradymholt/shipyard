@@ -54,7 +54,7 @@ DETAIL_FIELDS = """
   pendingReviews: reviews(first: 10, states: [PENDING]) { nodes { author { login } } }
   reviewThreads(first: 50) { nodes {
     id isResolved isOutdated path line
-    comments(first: 20) { nodes { databaseId body createdAt diffHunk author { login } } }
+    comments(first: 20) { nodes { databaseId body createdAt diffHunk author { __typename login } } }
     latest: comments(last: 1) { nodes { createdAt author { login } } }
   } }
   commits(last: 1) { nodes { commit {
@@ -88,6 +88,7 @@ MERGED_SEARCHES = {
     "mine": "is:merged author:@me",
     "review": "is:merged reviewed-by:@me -author:@me",
 }
+RECENT_CLOSED = 10  # your latest PRs closed without merging, watched for comments after the close
 MERGED_PAGE_SIZE = 10  # a view's Show more reveals 10 at a time
 MERGED_SEARCH_MAX = 128  # GitHub refuses a search query over 256 characters
 RECENT_MERGED = 25  # your latest merges across every repo, which the page narrows to a view
@@ -97,7 +98,7 @@ query($q: String!, $after: String, $first: Int!) {
   search(query: $q, type: ISSUE, first: $first, after: $after) {
     pageInfo { hasNextPage endCursor }
     nodes { ... on PullRequest {
-      id number title url state isDraft createdAt updatedAt mergedAt
+      id number title url state isDraft createdAt updatedAt mergedAt closedAt
       headRefName baseRefName headRefOid additions deletions changedFiles
       autoMergeRequest { enabledAt }
       labels(first: 10) { nodes { name color } }
@@ -230,7 +231,7 @@ def reviewer_name(rr):
     return rr.get("login") or (f"team:{rr['slug']}" if rr.get("slug") else None)
 
 
-PAGE_FIELDS = ("id", "number", "title", "url", "state", "isDraft", "createdAt", "updatedAt", "mergedAt",
+PAGE_FIELDS = ("id", "number", "title", "url", "state", "isDraft", "createdAt", "updatedAt", "mergedAt", "closedAt",
                "headRefName", "baseRefName", "headRefOid", "additions", "deletions", "changedFiles",
                "autoMergeRequest", "labels", "viewerCanEnableAutoMerge", "viewerCanDisableAutoMerge",
                "repository", "author", "reviewDecision", "reviewRequests", "viewerLatestReview",
@@ -447,6 +448,7 @@ def snapshot(node, viewer):
             "path": t.get("path"), "line": t.get("line"),
             "hunk": hunk_tail(((t.get("comments") or {}).get("nodes") or [{}])[0].get("diffHunk")),
             "comments": [{"id": c.get("databaseId"), "author": (c.get("author") or {}).get("login"),
+                          "bot": (c.get("author") or {}).get("__typename") == "Bot",
                           "body": (c.get("body") or "")[:2000], "created": c.get("createdAt")}
                          for c in (t.get("comments") or {}).get("nodes") or []],
         })
@@ -470,6 +472,7 @@ def snapshot(node, viewer):
         "created": node.get("createdAt"),
         "updated": node.get("updatedAt"),
         "merged_at": node.get("mergedAt"),
+        "closed_at": node.get("closedAt"),
         "body": (node.get("body") or "")[:4000],
         "additions": node.get("additions"),
         "deletions": node.get("deletions"),
@@ -491,7 +494,8 @@ def snapshot(node, viewer):
                        "submitted": mine.get("submittedAt"),
                        "commit": (mine.get("commit") or {}).get("oid")} if mine else None),
         "threads": threads,
-        "comments": [{"author": (c.get("author") or {}).get("login"), "created": c.get("createdAt")}
+        "comments": [{"author": (c.get("author") or {}).get("login"), "created": c.get("createdAt"),
+                      "bot": (c.get("author") or {}).get("__typename") == "Bot"}
                      for c in (node.get("comments") or {}).get("nodes") or []],
         "ci": pr_ci(node, rollup),
         "failing": failing,
@@ -568,6 +572,11 @@ class Poller:
         q = f"is:pr archived:false {MERGED_SEARCHES[kind]} sort:updated-desc"
         search = self.github.graphql(MERGED_QUERY, {"q": q, "after": None, "first": RECENT_MERGED})["search"]
         return [page_pr(n) for n in search["nodes"] if n and n.get("number")]
+
+    def recent_closed(self):
+        q = "is:pr archived:false is:closed is:unmerged author:@me sort:updated-desc"
+        search = self.github.graphql(MERGED_QUERY, {"q": q, "after": None, "first": RECENT_CLOSED})["search"]
+        return [page_pr(n) for n in search["nodes"] if n and n.get("number") and n.get("state") == "CLOSED"]
 
     def merged(self, view, kind, after=None, text=""):
         """One page of a view's merged history (all of yours with no view), newest first,

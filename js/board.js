@@ -3,7 +3,7 @@ import { $, listBody, LS, narrowViewport, saveStoredSet, state, storedSet } from
 import { AGENT_ICONS, agoSpan, busy, DEFAULT_AGENT_ICON, EMPTY_ICON, esc, fmtCode, ICONS, labelColors, LANE_CHEVRON, LAUNCH_ICON, showError, timeAgo } from "./html.js";
 import { apiCall, apiJson, apiPost, getCurrentRepo, serverStatusHtml, worktreeFor } from "./server.js";
 import { applyServerPrs, fetchMergedPage, githubProblem, MERGED_INITIAL, MERGED_MAX_PAGES_PER_CLICK, MERGED_SEARCHES, MERGED_STEP, mergeMergedLists, ownerType, prKey, viewTargets } from "./data.js";
-import { agentName, awaitingReview, stackParents, ciOk, findPr, rollupState, serverPr, hasNewCommitsSinceReview, hasUnreadComment, changedFor, isReviewedMerge, isSnoozed, isUnseen, laneOf, markSeen, matchesFilter, needsYou, nextChip, reviewedMergedItems, reviewItem, reviewLaneOf, reviewRequestedForViewer, sortComparator } from "./prs.js";
+import { agentName, awaitingReview, stackParents, ciOk, findPr, isClosed, rollupState, serverPr, hasNewCommitsSinceReview, hasUnreadComment, changedFor, isReviewedMerge, isSnoozed, isUnseen, laneOf, markSeen, matchesFilter, needsYou, nextChip, reviewedMergedItems, reviewItem, reviewLaneOf, reviewRequestedForViewer, sortComparator } from "./prs.js";
 import { insightsHtml, stackedPanels } from "./insights.js";
 import { maybeShowWelcome } from "./welcome.js";
 import { closeSidebar, openSidebar, PASS_LABELS, renderSidebar, sessionTarget, sidebarKey } from "./sidebar.js";
@@ -249,7 +249,7 @@ function mergedCard(pr) {
   return `
     <div class="${cardClasses(pr, "merged")}" data-key="${esc(prKey(pr))}" tabindex="0"${glowAttr(pr)}>
       <div class="card-title"><span class="pr-icon merged">${ICONS.merged}</span><a href="${esc(pr.url)}" target="_blank" rel="noopener">${fmtCode(pr.title)}</a></div>
-      <div class="card-meta">${repoPrefix(pr, true)}<span class="pr-num">#${pr.number}</span> merged ${agoSpan(pr.mergedAt)} ${pr.author?.login !== state.viewer ? authorRepliedBadge(pr) : ""}</div>
+      <div class="card-meta">${repoPrefix(pr, true)}<span class="pr-num">#${pr.number}</span> ${pr.mergedAt ? "merged" : "closed"} ${agoSpan(pr.mergedAt || pr.closedAt)} ${pr.author?.login !== state.viewer ? authorRepliedBadge(pr) : ""}</div>
       ${mergedWorktreeLinks(pr)}
       ${nextRowHtml(pr)}
     </div>`;
@@ -369,6 +369,7 @@ function autoMergeChip(pr) {
 }
 
 function prCard(pr, parent, showAutoMerge = false, reviewMode = false) {
+  if (isClosed(pr)) return mergedCard(pr);
   const basedOn = parent
     ? `<a class="card-stack" href="${esc(parent.url)}" target="_blank" rel="noopener" title="Stacked on #${parent.number}">↳ #${parent.number}</a>`
     : "";
@@ -572,7 +573,7 @@ function renderBoard() {
     return;
   }
   const needs = reviewBoard ? reviewCount : mineCount;
-  const noun = (n) => `${reviewBoard ? "review" : "open pull request"}${n === 1 ? "" : "s"}`;
+  const noun = (n) => `${reviewBoard ? "review" : "pull request"}${n === 1 ? "" : "s"}`;
   const titleLabel = isSearching()
     ? `${count} of ${onBoard.length} ${noun(onBoard.length)} match${onBoard.length === 1 ? "es" : ""}`
     : `${count} ${noun(count)}` + (needs ? `, ${needs} need${needs === 1 ? "s" : ""} you` : "");

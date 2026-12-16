@@ -3,7 +3,7 @@ import { $, saveStoredSet, state, storedSet } from "./base.js";
 import { AGENT_ICONS, agoSpan, BACK_ICON, busy, CLOSE_ICON, DEFAULT_AGENT_ICON, esc, fmtCode, fmtMarkdown, GITHUB_ICON, safeHtml, LANE_CHEVRON, showError } from "./html.js";
 import { apiCall, apiGet, automationHeld, saveSetting, worktreeFor } from "./server.js";
 import { applyServerPrs, prKey } from "./data.js";
-import { agentName, serverPr, serverSteps, failingChecks, findPr, fromOthers, isBot, isReviewPr, markChecksRunning, markMerged, markSeen, markRequested, markReviewed, REVIEW_STATES, rollupState, stageOf } from "./prs.js";
+import { agentName, serverPr, serverSteps, failingChecks, findPr, fromOthers, isBot, isClosed, isReviewPr, markChecksRunning, markMerged, markSeen, markRequested, markReviewed, REVIEW_STATES, rollupState, stageOf } from "./prs.js";
 import { agentUrl, ciLook, openAgent, openCheckoutButton, openInApp, render } from "./board.js";
 
 // One component whose sections appear when the server is connected, like the
@@ -521,12 +521,14 @@ function derivedCardHtml(pr, chip, first = true) {
     actionsHtml = rerequest + continueButton(pr);
   } else if (chip.kind === "address_feedback") {
     const open = serverPr(pr)?.openThreads || 0;
-    const verb = chip.approval ? "approved with comments"
+    const verb = chip.closed ? `commented after it ${pr.mergedAt ? "merged" : "closed"}`
+      : chip.approval ? "approved with comments"
       : pr.reviewDecision === "CHANGES_REQUESTED" ? "requested changes" : "left review comments";
     const approved = chip.approvers?.length ? `; ${chip.approvers.join(", ")} approved with comments` : "";
     body = `${chip.reviewers.join(", ")} ${verb}${approved}${open ? ` · ${open} open thread${open === 1 ? "" : "s"}` : ""}.`;
-    actionsHtml = (chip.approval ? afterApprovalButton(pr) : "") + promptButton(pr, "Address", chip.approval ? "" : "primary")
-      + (chip.approval ? "" : rerequest);
+    actionsHtml = chip.closed ? promptButton(pr, "Reply")
+      : (chip.approval ? afterApprovalButton(pr) : "") + promptButton(pr, "Address", chip.approval ? "" : "primary")
+        + (chip.approval ? "" : rerequest);
   } else if (chip.kind === "resolve_conflicts") {
     body = `This branch conflicts with ${pr.baseRefName || "its base"}, so it can't merge until they're resolved.`;
     actionsHtml = `<button type="button" class="nc-run primary" data-run-pass="conflicts">Fix conflicts</button>` + promptButton(pr, "Resolve");
@@ -556,7 +558,7 @@ function derivedCardHtml(pr, chip, first = true) {
   } else {
     return "";
   }
-  const x = chip.kind === "address_feedback" && chip.approval
+  const x = chip.kind === "address_feedback" && (chip.approval || chip.closed)
     ? `<button type="button" class="sb-close nc-x" data-dismiss-approval="${esc(key)}" title="Dismiss until they say something new" aria-label="Dismiss">${CLOSE_ICON}</button>` : "";
   return `<div class="next-card${first ? " first" : ""}"><div class="nc-head">${esc(chip.label)}${x}</div><p class="nc-reason">${esc(body)}</p>
     <div class="nc-actions">${actionsHtml}</div>${chip.kind === "review" ? suggestHtml("pre_review") : ""}</div>`;
@@ -565,7 +567,7 @@ function derivedCardHtml(pr, chip, first = true) {
 function nextSection(pr) {
   const key = prKey(pr);
   const cp = serverPr(pr);
-  const open = !pr.mergedAt;
+  const open = !isClosed(pr);
   // A new session is opened from the header, not shown as a card.
   const cards = (cp?.cards || []).filter((c) => c.pass !== "new_session");
   // Approving a fork's workflows unblocks its checks, so it leads even when a pass left a card.
@@ -910,7 +912,7 @@ $("#sidebar").addEventListener("click", async (e) => {
     return renderSidebar();
   }
   if ((btn = t("[data-dismiss-approval]"))) {
-    return changeThen(btn.dataset.dismissApproval, (pr, cp) => { cp.steps = (cp.steps || []).filter((s) => !s.approval); },
+    return changeThen(btn.dataset.dismissApproval, (pr, cp) => { cp.steps = (cp.steps || []).filter((s) => !s.approval && !s.closed); },
       `api/dismiss-approval?key=${encodeURIComponent(btn.dataset.dismissApproval)}`);
   }
   if ((btn = t("[data-dismiss]"))) return dropThen(pr, btn.dataset.dismiss, `api/dismiss?card=${btn.dataset.dismiss}`);

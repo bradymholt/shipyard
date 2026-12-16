@@ -115,6 +115,9 @@ try {
   check(await page.locator('.card[data-key="o/r#99"] .wt-links').count() === 1, "a merged card keeps its worktree links");
   check((await chipText(page, 98))?.includes("Reply to approval · 1"), "merged before you answered the approval → Reply to approval");
   check(await page.locator('.card[data-key="o/r#99"] .next-row').count() === 0, "a merged card without approval comments gets no chip");
+  check((await chipText(page, 93))?.includes("Reply to comments after merge from jm") &&
+    await page.locator(".lane").nth(0).locator('.card[data-key="o/r#93"]').count() === 1,
+    "a comment after the merge puts the merged PR back in Working → Reply to comments after merge");
   check(await chipText(page, 110) === "Resolve conflicts", "an approved PR with conflicts asks you to resolve them, not merge");
   check(await chipText(page, 111) === "Update from #110", "a branch behind the PR it's stacked on asks you to update it");
   check(await chipText(page, 112) === "Re-run stuck checks" &&
@@ -200,7 +203,7 @@ try {
     "Esc closes the sidebar and returns focus to its card");
   const [badge, steps, lanes] = await page.evaluate(() => [
     document.querySelector("#count-mine").textContent,
-    document.querySelectorAll(".card:not(.merged) .next-row:not(.muted):not(.optional):not(:has(.next-status))").length,
+    document.querySelectorAll(".card .next-row:not(.muted):not(.optional):not(:has(.next-status))").length,
     [...document.querySelectorAll(".lane-needs")].reduce((n, el) => n + parseInt(el.textContent, 10), 0),
   ]);
   check(steps > 0 && badge === String(steps) && lanes === steps, "the My PRs badge and lane headers count the Next steps on the board");

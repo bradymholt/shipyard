@@ -250,7 +250,10 @@ def main():
                               "commit": {"oid": "h205"}, "onBehalfOf": {"nodes": []}}), "reviewed-by:@me")
     gh.put(pr_node(207, author="gus", head="h207", repo="me/tools", branch="gus/arabic-comma", updated=ago(hours=8)),
            "user:@me -author:@me")
-    gh.merged["author:@me"] = [pr_node(99, head="h99", branch="me/old-feature", state="MERGED", merged_at=ago(hours=20))]
+    gh.merged["author:@me"] = [pr_node(99, head="h99", branch="me/old-feature", state="MERGED", merged_at=ago(hours=20)),
+                               pr_node(93, head="h93", branch="me/retry-note", state="MERGED", merged_at=ago(hours=30),
+                                       updated=ago(hours=2), comments=[{"author": "jm", "at": ago(hours=2)}])]
+    gh.nodes["PR_o/r_93"] = gh.merged["author:@me"][1]
     gh.merged["reviewed-by:@me"] = [
         pr_node(97, author="cy", head="h97", state="MERGED", merged_at=ago(hours=5),
                 threads=[{"body": "Why?", "author": "me", "replies": ["cy"], "at": ago(hours=5)}],
