@@ -300,15 +300,13 @@ class Settings(OrchestratorCase):
         self.comp.save_setting(["auto", "rerun_checks", "when"], reset=True)
         self.assertEqual(json.loads(self.config_path.read_text()), {})
 
-    def test_a_small_model_sits_beside_a_pass_model_given_as_one_name(self):
-        self.config_path.write_text(json.dumps({"rules": {"models": {"re_review": "sonnet"}}}))
-        out = self.comp.save_setting(["rules", "models", "re_review", "small"], "haiku", expect="")
-        self.assertEqual(json.loads(self.config_path.read_text()),
-                         {"rules": {"models": {"re_review": {"model": "sonnet", "small": "haiku"}}}})
-        field = next(f for f in out["fields"] if f["path"] == ["rules", "models", "re_review", "model"])
-        self.assertEqual((field["value"], field["default"], field["set"]), ("sonnet", "", True))
-        self.comp.save_setting(["rules", "models", "re_review", "model"], reset=True)
-        self.comp.save_setting(["rules", "models", "re_review", "small"], reset=True)
+    def test_the_agents_model_saves_under_agent_and_resets_away(self):
+        self.config_path.write_text("{}")
+        out = self.comp.save_setting(["agent", "model"], " opus ", expect="")
+        self.assertEqual(json.loads(self.config_path.read_text()), {"agent": {"model": "opus"}})
+        field = next(f for f in out["fields"] if f["path"] == ["agent", "model"])
+        self.assertEqual((field["value"], field["default"], field["set"]), ("opus", "", True))
+        self.comp.save_setting(["agent", "model"], reset=True)
         self.assertEqual(json.loads(self.config_path.read_text()), {})
 
     def test_switching_the_app_drops_the_old_apps_pinned_defaults(self):
