@@ -47,15 +47,17 @@ class Codex(Adapter):
                 out.append(content)
         return out
 
-    def command(self, prompt, schema_file, last_file, mode, session_id):
+    def command(self, prompt, schema_file, last_file, mode, session_id, model=None):
         opts = ["--json", "--sandbox", "read-only", "--skip-git-repo-check",
                 "--output-schema", schema_file, "--output-last-message", last_file]
+        if model:
+            opts += ["--model", model]
         if mode == "resume":
             return ["codex", "exec", *opts, "resume", session_id, prompt]
         return ["codex", "exec", *opts, prompt]
 
     def run(self, cwd, prompt, schema, mode="fresh", session_id=None, new_session_id=None, untrusted=False,
-            name=None):
+            name=None, model=None):
         # The read-only sandbox has no hooks or network, so untrusted code changes nothing here.
         if mode == "fork":
             mode = "fresh"
@@ -63,7 +65,7 @@ class Codex(Adapter):
             schema_file = os.path.join(tmp, "schema.json")
             last_file = os.path.join(tmp, "last.txt")
             Path(schema_file).write_text(json.dumps(schema))
-            argv = self.command(prompt, schema_file, last_file, mode, session_id)
+            argv = self.command(prompt, schema_file, last_file, mode, session_id, model)
             try:
                 r = subprocess.run(argv, cwd=cwd, capture_output=True, text=True,
                                    timeout=PASS_TIMEOUT, stdin=subprocess.DEVNULL)

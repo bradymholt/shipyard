@@ -110,9 +110,9 @@ class FakeAgent:
         return True
 
     def run(self, cwd, prompt, schema, mode="fresh", session_id=None, new_session_id=None, untrusted=False,
-            name=None):
+            name=None, model=None):
         self.runs.append({"cwd": cwd, "prompt": prompt, "mode": mode, "session": session_id,
-                          "untrusted": untrusted, "name": name})
+                          "untrusted": untrusted, "name": name, "model": model})
         if self.before_answer:
             self.before_answer()
         produced = new_session_id or {"fork": "fork-1", "fresh": "fresh-1"}.get(mode, session_id)
@@ -830,6 +830,7 @@ class Reviews(OrchestratorCase):
         self.comp.config = validate_config(self.raw)
 
     def test_pre_review_runs_fresh_in_review_worktree_and_pins_it(self):
+        self.comp.config = validate_config({"rules": {**self.raw["rules"], "models": {"pre_review": "sonnet"}}})
         self.agent.answers["first-pass code review"] = {
             "summary": "Solid; one edge case.",
             "proposals": [{"action": "submit_review", "confidence": "medium", "reason": "minor",
@@ -840,6 +841,7 @@ class Reviews(OrchestratorCase):
         run = self.agent.runs[0]
         self.assertEqual((run["mode"], run["cwd"]), ("fresh", self.checkout))
         self.assertTrue(run["untrusted"])  # their checkout's agent settings don't load
+        self.assertEqual(run["model"], "sonnet")
         self.assertEqual(self.comp.db.pin("o/r#5")["how"], "shipyard")
         self.assertEqual(self.agent.discarded, [])  # the pinned review session stays
         method, path, body = self.gh.calls[-1]
