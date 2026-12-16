@@ -10,8 +10,12 @@ Three outputs:
                  they hand back a pass for the queue.
 """
 from datetime import datetime, timezone
+import re
 
 from . import events
+
+# Machine accounts that act as bots are plain users to GitHub; their names give them away.
+BOT_NAME = re.compile(r"bot(\[bot\])?$", re.I)
 
 # Which pass each event asks for, and which rule switches it off.
 EVENT_PASSES = {
@@ -97,6 +101,37 @@ def _approval_step(snap, rules):
     return None
 
 
+def _after_close_step(snap, rules):
+    """Comments, review notes, and thread replies from people since the PR merged or
+    closed that you haven't answered: a later comment of yours answers all of them, and
+    a later reply of yours in a thread answers that thread."""
+    closed = snap.get("merged_at") or snap.get("closed_at")
+    if not closed or not rules.get("address_feedback"):
+        return None
+    viewer = snap.get("viewer")
+
+    def person(who, bot=False):
+        return who and who != viewer and not bot and not BOT_NAME.search(who)
+
+    replied = max((c.get("created") or "" for c in snap.get("comments") or [] if c.get("author") == viewer), default="")
+    said = [(c["author"], c.get("created") or "", replied) for c in snap.get("comments") or []
+            if person(c.get("author"), c.get("bot"))]
+    said += [(r["author"], r.get("submitted") or "", replied) for r in snap.get("reviews") or []
+             if person(r.get("author"), r.get("bot")) and not events.signed_off(r.get("body"), rules.get("image_sign_off", True))]
+    for t in snap.get("threads") or []:
+        if t.get("resolved"):
+            continue
+        answered = max([replied] + [c.get("created") or "" for c in t.get("comments") or [] if c.get("author") == viewer])
+        said += [(c["author"], c.get("created") or "", answered) for c in t.get("comments") or []
+                 if person(c.get("author"), c.get("bot"))]
+    waiting = list(dict.fromkeys(who for who, at, answered in said if at > closed and at > answered))
+    waiting = [a for a in waiting if _spoke_since(snap, a, snap.get("approval_dismissed"))]
+    if not waiting:
+        return None
+    return {"kind": "address_feedback", "tone": "gold", "reviewers": waiting, "closed": True,
+            "label": f"Reply to comments after {'merge' if snap.get('merged_at') else 'close'} from {_names(waiting)}"}
+
+
 def _spoke_since(snap, author, since):
     """Whether someone reviewed or commented after a time; always, with no time."""
     if not since:
@@ -141,11 +176,11 @@ def next_steps(snap, rules, cards=(), now=None):
     gates its own step; `cards` lends the re-review its progress."""
     if snap.get("dropped"):
         return []
-    if snap.get("state") == "MERGED":
-        step = snap.get("mine") and _approval_step(snap, rules)
-        return [step] if step else []
     if snap.get("state") != "OPEN":
-        return []
+        if not snap.get("mine"):
+            return []
+        steps = [_approval_step(snap, rules) if snap.get("state") == "MERGED" else None, _after_close_step(snap, rules)]
+        return [s for s in steps if s]
     out = []
     if not snap.get("mine"):
         runs = snap.get("approval_runs") or []

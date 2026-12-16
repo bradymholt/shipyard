@@ -223,6 +223,20 @@ class SharedCosts(OrchestratorCase):
             self.poll()
             self.assertEqual(search.call_count, 4)
 
+    def test_a_comment_after_the_merge_brings_back_a_reply_step_without_reacting(self):
+        from shipyard.poll import page_pr
+        self.poll()
+        node = pr_node(number=9, state="MERGED", merged_at="2026-10-20T10:00:00Z", updated="2026-10-21T10:00:00Z",
+                       comments=[{"author": "rev", "at": "2026-10-21T10:00:00Z"}])
+        self.gh.nodes[node["id"]] = node
+        with mock.patch.object(self.comp.poller, "recent_merged", return_value=[page_pr(node)]), \
+                mock.patch.object(self.comp.poller, "recent_closed", return_value=[]):
+            self.comp.check_now(merged=True)
+            prs = self.poll()
+        self.assertEqual([s["label"] for s in prs["o/r#9"]["steps"]], ["Reply to comments after merge from rev"])
+        self.assertEqual(self.comp.db.cards("o/r#9"), [])
+        self.assertEqual(self.agent.runs, [])
+
     def test_a_views_older_merges_are_reused_by_other_tabs(self):
         page = {"prs": [], "after": None}
         with mock.patch.object(self.comp.poller, "merged", return_value=page) as search:

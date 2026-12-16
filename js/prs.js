@@ -7,6 +7,7 @@ export const reviewRequestedForViewer = (pr) => reviewRequested(pr, state.viewer
 const awaitingYou = (pr) => reviewRequestedForViewer(pr) || !!serverPr(pr)?.ownerReview;
 const onYourRepo = (pr) => (pr.repository?.nameWithOwner || "").split("/")[0].toLowerCase() === (state.viewer || "").toLowerCase();
 export const awaitingReview = (pr) => (pr.reviewRequests?.nodes || []).length > 0;
+export const isClosed = (pr) => !!pr.mergedAt || pr.state === "CLOSED";
 
 // GitHub has no diff comment outside a review: "Add single comment" still creates a
 // review with state COMMENTED, so reviewed-by:@me matches PRs you merely chimed in
@@ -106,7 +107,7 @@ export function stackParents(prs) {
 
 // Board lanes: 0 Working (incl. drafts), 1 Waiting (on reviewer), 2 Ready (approved).
 export function laneOf(pr) {
-  if (pr.isDraft) return 0;
+  if (pr.isDraft || isClosed(pr)) return 0;
   if (pr.reviewDecision === "APPROVED") return rollupState(pr) === "EXPECTED" || pr.mergeRestricted ? 1 : 2;
   if (awaitingReview(pr)) return 1;
   return 0;
@@ -186,10 +187,10 @@ export function markMerged(pr) {
   if (reviewed) state.reviewedMerged = mergeMergedLists([{ ...reviewed, mergedAt }], state.reviewedMerged);
 }
 
-// The server works out every next step; a merged PR keeps only an unanswered approval.
+// The server works out every next step; a merged or closed PR keeps only the replies you owe.
 export function serverSteps(pr) {
   const steps = serverPr(pr)?.steps || [];
-  return pr.mergedAt ? steps.filter((s) => s.approval) : steps;
+  return isClosed(pr) ? steps.filter((s) => s.approval || s.closed) : steps;
 }
 
 // A card gets one chip, only when there is a next step. The server decides every
@@ -257,7 +258,7 @@ function seenAt(pr) {
 }
 
 export function isUnseen(pr) {
-  if (pr.mergedAt || !state.targetedLoaded) return false;
+  if (isClosed(pr) || !state.targetedLoaded) return false;
   return new Date(pr.updatedAt).getTime() > seenAt(pr);
 }
 
@@ -267,7 +268,7 @@ export const fromOthers = (author) => !!author?.login && author.login !== state.
 
 // Someone else commented, or reviewed with a note, since you last opened the PR.
 export function hasUnreadComment(pr) {
-  if (pr.mergedAt || !state.targetedLoaded) return false;
+  if (isClosed(pr) || !state.targetedLoaded) return false;
   const latest = [
     ...(pr.recentComments?.nodes || []).filter((c) => fromOthers(c.author)).map((c) => c.createdAt),
     ...(pr.latestReviews?.nodes || []).filter((r) => r.hasBody && fromOthers(r.author)).map((r) => r.submittedAt),
@@ -298,6 +299,7 @@ export function changedFor(pr) {
 
 export function stageOf(pr) {
   if (pr.mergedAt) return "Merged";
+  if (pr.state === "CLOSED") return "Closed";
   if (isReviewPr(pr)) return reviewLaneOf(pr) === 0 ? "To review" : "Review submitted";
   return pr.isDraft ? "Draft" : ["Working", "Waiting", "Ready"][laneOf(pr)];
 }
