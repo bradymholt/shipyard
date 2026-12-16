@@ -675,9 +675,10 @@ try {
   const order = await page.locator("#settings-fields .set-row").evaluateAll((rows) => rows.map((r) => r.dataset.path));
   check(order.indexOf("rules.passes.ci_failed") === order.indexOf("rules.fix_ci") + 1 &&
     order.indexOf("rules.instructions.ci_failed") === order.indexOf("rules.passes.ci_failed") + 1 &&
-    order.indexOf("auto.rerun_checks") === order.indexOf("rules.passes.ci_failed") + 2 &&
-    order.indexOf("auto.approve_rereview") === order.indexOf("rules.passes.re_review") + 2,
-    "each pass sits under its next step, with its instructions and automatic actions under it");
+    order.indexOf("rules.models.ci_failed.small") === order.indexOf("rules.passes.ci_failed") + 3 &&
+    order.indexOf("auto.rerun_checks") === order.indexOf("rules.passes.ci_failed") + 4 &&
+    order.indexOf("auto.approve_rereview") === order.indexOf("rules.passes.re_review") + 4,
+    "each pass sits under its next step, with its instructions, models, and automatic actions under it");
   check(JSON.stringify(await page.locator("#settings-fields .set-heading").allTextContents()) === '["My PRs","Reviews"]',
     "workflows group under the board's two tabs");
   await page.click('.set-nav-sub[data-sub="reviews"]');
