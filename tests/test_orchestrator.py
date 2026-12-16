@@ -525,6 +525,7 @@ class ChangesRequested(OrchestratorCase):
         self.comp.config = validate_config(self.raw)
 
     def test_pass_resumes_pinned_session_and_card_posts_the_edited_reply(self):
+        self.comp.config = validate_config({**self.raw, "agent": {"model": "opus"}})
         self.agent.answers["reviewer requested changes"] = {
             "summary": "Rev wants a guard and asks why.",
             "proposals": [{"action": "continue", "confidence": "high", "reason": "needs code"},
@@ -543,6 +544,7 @@ class ChangesRequested(OrchestratorCase):
                           "hunk": "\n".join(f" line {n}" for n in range(3, 9))})  # the last 6 lines
         self.assertEqual(self.agent.runs[0]["mode"], "resume")
         self.assertEqual(self.agent.runs[0]["session"], "s-open")
+        self.assertEqual(self.agent.runs[0]["model"], "opus")
         self.assertIn("comment_id=500", self.agent.runs[0]["prompt"])
         self.assertTrue(pr["planReady"])
         card = pr["cards"][0]
@@ -839,7 +841,8 @@ class Reviews(OrchestratorCase):
         self.comp.config = validate_config(self.raw)
 
     def test_pre_review_runs_fresh_in_review_worktree_and_pins_it(self):
-        self.comp.config = validate_config({"rules": {**self.raw["rules"], "models": {"pre_review": "sonnet"}}})
+        self.comp.config = validate_config({"agent": {"model": "opus"},
+                                            "rules": {**self.raw["rules"], "models": {"pre_review": "sonnet"}}})
         self.agent.answers["first-pass code review"] = {
             "summary": "Solid; one edge case.",
             "proposals": [{"action": "submit_review", "confidence": "medium", "reason": "minor",
