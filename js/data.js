@@ -118,7 +118,7 @@ export function applyServerPrs() {
     if (pr.state === "OPEN") {
       if (lists.includes("mine") || lists.includes("requested") || lists.includes("owned")) prs.push(pr);
       if (lists.includes("reviewed")) reviewed.push(pr);
-    } else if (pr.author?.login === state.viewer && (cp.steps || []).some((s) => s.approval || s.closed)) {
+    } else if (pr.author?.login === state.viewer && (cp.steps || []).some((s) => s.closed)) {
       prs.push(pr);
     } else if (pr.mergedAt) {
       if (pr.author?.login === state.viewer) merged.push(pr);
