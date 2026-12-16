@@ -237,11 +237,11 @@ class Reactions(unittest.TestCase):
     def ev(self, name, **data):
         return {"name": name, "head": "aaa", "data": data}
 
-    def test_feedback_runs_a_pass_only_when_turned_on(self):
-        self.assertEqual(rules.reactions(self.ev("feedback"), snap(), RULES), [])
-        on = validate_rules({"passes": {"feedback": "auto"}})
-        self.assertEqual(rules.reactions(self.ev("feedback"), snap(), on),
+    def test_feedback_runs_a_pass_unless_turned_off(self):
+        self.assertEqual(rules.reactions(self.ev("feedback"), snap(), RULES),
                          [{"do": "pass", "pass": "feedback", "mode": "auto"}])
+        off = validate_rules({"passes": {"feedback": False}})
+        self.assertEqual(rules.reactions(self.ev("feedback"), snap(), off), [])
 
     def test_pass_mode_ask_and_off(self):
         ask = validate_rules({"passes": {"ci_failed": "ask"}})
