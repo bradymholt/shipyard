@@ -174,7 +174,7 @@ What each rule does is code; whether and when it fires is config, under `rules` 
     "merge": false,
     "passes": { "feedback": false, "re_review": "ask" },
     "instructions": { "ci_failed": "Specs under spec/system are often flaky; prefer a re-run there." },
-    "models": { "pre_review": { "small": "sonnet" }, "re_review": "sonnet" }
+    "models": { "ci_failed": "sonnet" }
   },
   "auto": {
     "rerun_checks": { "when": "confidence >= medium", "max_per_pr": 3 },
@@ -219,7 +219,7 @@ A pass runs your agent's CLI (`claude`, or `codex` with `"sessions": "codex"`) h
 
 `rules.instructions` adds your own text to a pass's prompt, keyed by pass name, ahead of the answer format Shipyard reads back.
 
-`rules.models` picks the model a pass runs on, keyed by pass name, and goes to your agent's CLI as `--model` (`sonnet` or `opus` for Claude Code, a model name for Codex). A pass with no model uses your agent's default. Instead of one name, a pass can take `{"small": name, "model": name}`: `small` for a bot's PR or one that changes at most 100 lines in at most 5 files, `model` (or the default, when it's left out) for the rest. A re-review resumes the pre-review's session but takes its own setting, so set `re_review` too if you want both on the same model. The settings page shows both under each pass.
+`agent.model` picks the model every pass runs on, and goes to your agent's CLI as `--model` (`sonnet` or `opus` for Claude Code, a model name for Codex). `agent.small_model` takes its place for a bot's PR or one that changes at most 100 lines in at most 5 files. Left out, your agent's default applies. Both are under Coding agent on the settings page. To give one pass its own model, `rules.models` takes a name keyed by pass name, which that pass uses for every PR, or `{"model": name, "small": name}`, where each key overrides the agent's.
 
 On your PRs, a pass asks the session that opened the PR, so earlier decisions are in context: a fork for questions (nothing is written back) and a resume for a plan you'll continue. It never adds a turn to a session that is open right now; the card gives you the event to paste instead. On someone else's PR, a pass runs in a review worktree at the PR's head (`<repo>/.claude/worktrees/review-<n>`, cloning the repository under `~/.cache/shipyard/clones/` first when none of your folders holds it) with only your user-level agent settings, so a PR can't bring its own hooks or permission rules along. A pre-review's comments go up as a pending review, which only you can see until you edit and submit it on GitHub; an approval with no comments stays an Approve button, with its note editable on the card.
 

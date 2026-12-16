@@ -51,11 +51,21 @@ class Config(unittest.TestCase):
     def test_small_and_bot_prs_take_the_small_model(self):
         setting = {"model": "opus", "small": "sonnet"}
         small = {"additions": 60, "deletions": 40, "changed_files": 5}
-        self.assertEqual(passes.pass_model(setting, small), "sonnet")
-        self.assertEqual(passes.pass_model(setting, {**small, "deletions": 41}), "opus")
-        self.assertEqual(passes.pass_model(setting, {"additions": 900, "changed_files": 30, "author_bot": True}), "sonnet")
-        self.assertIsNone(passes.pass_model({"small": "sonnet"}, {**small, "changed_files": 6}))
-        self.assertEqual(passes.pass_model("sonnet", {}), "sonnet")
+        self.assertEqual(passes.pass_model(setting, {}, small), "sonnet")
+        self.assertEqual(passes.pass_model(setting, {}, {**small, "deletions": 41}), "opus")
+        self.assertEqual(passes.pass_model(setting, {}, {"additions": 900, "changed_files": 30, "author_bot": True}), "sonnet")
+        self.assertIsNone(passes.pass_model({"small": "sonnet"}, {}, {**small, "changed_files": 6}))
+        self.assertEqual(passes.pass_model("sonnet", {}, {}), "sonnet")
+
+    def test_a_pass_takes_the_agents_models_unless_it_sets_its_own(self):
+        agent = {"model": "opus", "small_model": "sonnet"}
+        small, big = {"additions": 10, "changed_files": 1}, {"additions": 900, "changed_files": 30}
+        self.assertEqual((passes.pass_model(None, agent, small), passes.pass_model(None, agent, big)), ("sonnet", "opus"))
+        self.assertEqual((passes.pass_model({"small": "haiku"}, agent, small), passes.pass_model({"small": "haiku"}, agent, big)),
+                         ("haiku", "opus"))
+        self.assertEqual(passes.pass_model("haiku", agent, small), "haiku")
+        with self.assertRaises(ValueError):
+            validate_config({"agent": {"model": " "}})
 
     def test_pass_instructions_go_before_the_answer_format(self):
         prompt = passes.render("ci_failed", {}, "Flaky specs live in spec/system.")

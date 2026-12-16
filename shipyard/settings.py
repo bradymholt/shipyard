@@ -62,20 +62,6 @@ def _rule_option(cfg, name, key):
     return (value if isinstance(value, dict) else validate_config({})["rules"][name])[key]
 
 
-def _model(cfg, name, key):
-    value = cfg["rules"]["models"].get(name) or {}
-    return (value if isinstance(value, dict) else {"model": value}).get(key, "")
-
-
-def _models_as_objects(raw, only=None):
-    """A pass's model given as one name, held under "model" so a small model can sit beside it."""
-    models = _lookup(raw, ("rules", "models"))
-    if isinstance(models, dict):
-        for name, value in models.items():
-            if isinstance(value, str) and only in (None, name):
-                models[name] = {"model": value}
-
-
 def _field(section, path, kind, label, get, help="", choices=None, parent=None, raw_key=None, to_raw=None,
            group=None, under=None, heading=None, sentence=None, template=None):
     """`group` "advanced" marks a setting the choice above it fills in, shown under its own heading.
@@ -150,6 +136,12 @@ FIELDS = [
     _field("agent", ("agent", "sessions"), "choice", "Agent", lambda cfg: _agent(cfg)["sessions"],
            choices=[[k, AGENT_NAMES.get(k, k)] for k in ADAPTERS], parent=("agent",),
            help="Where Shipyard finds your sessions, and which CLI runs passes. Fills in everything under Advanced."),
+    _field("agent", ("agent", "model"), "text", "Model", lambda cfg: _agent(cfg).get("model", ""), parent=("agent",),
+           to_raw=lambda v: v.strip(), help="The model every pass runs on, passed to the CLI as --model. Empty uses its default."),
+    _field("agent", ("agent", "small_model"), "text", "Model for small PRs",
+           lambda cfg: _agent(cfg).get("small_model", ""), parent=("agent",), to_raw=lambda v: v.strip(),
+           help=f"Used instead for a bot's PR, or one changing at most {passes.SMALL_PR_LINES} lines "
+                f"in at most {passes.SMALL_PR_FILES} files."),
     *_open_fields("agent", "{session}"),
     _field("agent", ("agent", "name"), "text", "Agent name", lambda cfg: _agent(cfg)["name"], parent=("agent",),
            group="advanced", help="What buttons call it."),
@@ -202,14 +194,6 @@ FIELDS = [
                lambda cfg, name=name: cfg["rules"]["instructions"].get(name, ""), to_raw=lambda v: v.strip(),
                under=("rules", "passes", name), help="Optional. Added to the agent's prompt for this pass.",
                template=passes.shown_template(name)),
-        _field("rules", ("rules", "models", name, "model"), "text", "Model",
-               lambda cfg, name=name: _model(cfg, name, "model"), to_raw=lambda v: v.strip(),
-               under=("rules", "passes", name), help="Optional. Passed to the agent's CLI as --model; empty uses its default."),
-        _field("rules", ("rules", "models", name, "small"), "text", "Model for small PRs",
-               lambda cfg, name=name: _model(cfg, name, "small"), to_raw=lambda v: v.strip(),
-               under=("rules", "passes", name),
-               help=f"Optional. Used instead for a bot's PR, or one changing at most {passes.SMALL_PR_LINES} lines "
-                    f"in at most {passes.SMALL_PR_FILES} files."),
         *[f for action in actions for f in _auto_fields(action, ("rules", "passes", name))],
     ]],
     _field("rules", ("rules", "queue_rerun"), "switch", "Queue re-runs while CI is running",
@@ -277,8 +261,6 @@ def _is_set(raw, field):
 
 def fields(raw):
     """Every field with its current value, its default, and whether the file sets it."""
-    raw = copy.deepcopy(raw)
-    _models_as_objects(raw)
     cfg = validate_config(raw)
     out = []
     for f in FIELDS:
@@ -339,8 +321,6 @@ def apply(raw, path, value=None, reset=False):
 def _apply(raw, field, value, reset):
     raw = copy.deepcopy(raw)
     path = field["path"]
-    if path[:2] == ("rules", "models"):
-        _models_as_objects(raw, path[2])
     if path in SWITCHED:
         current = _lookup(raw, path)
         if reset:

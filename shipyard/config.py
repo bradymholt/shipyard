@@ -19,8 +19,8 @@ rule and trust settings that decide what the server does on its own.
         "command": ["open", "claude://resume?session={session}"]
       },                       // (each "sessions" brings its own defaults for the rest)
       "rules": { "nudge": { "after_hours": 24 }, "passes": { "ci_failed": "ask" },
-                 "models": { "pre_review": { "small": "sonnet" } } },  // per pass: a model, or one for
-                                    // small and bot PRs; unset uses the agent's default
+                 "models": { "ci_failed": "sonnet" } },  // per pass, overriding the agent's
+                                    // "model" and "small_model" (unset uses the CLI's default)
       "auto": { "rerun_checks": { "when": "confidence >= high", "max_per_pr": 2 } },
       "views": ["acme", "me/tools, acme/web"],  // the page's views: repos, orgs, or
                                                 // users; the settings page edits these
@@ -71,6 +71,7 @@ DEFAULT_AGENT = {
     "command": ["open", "claude://resume?session={session}"],
 }
 RETIRED_AGENT = {"prompt_url"}
+AGENT_MODELS = ("model", "small_model")
 # Codex has no resume URL, so its default opens Terminal in the checkout and runs
 # `codex resume`. The path and session go in as arguments, never into the script text,
 # and `quoted form of` makes them safe for the shell.
@@ -191,12 +192,15 @@ def validate_agent(raw):
         return None
     if not isinstance(raw, dict):
         raise ValueError('"agent" must be an object or null')
-    unknown = sorted(set(raw) - set(DEFAULT_AGENT) - RETIRED_AGENT)
+    unknown = sorted(set(raw) - set(DEFAULT_AGENT) - RETIRED_AGENT - set(AGENT_MODELS))
     if unknown:
         raise ValueError(f"unknown agent setting(s): {', '.join(unknown)}")
     sessions = raw.get("sessions", DEFAULT_AGENT["sessions"])
     if sessions not in ADAPTERS:
         raise ValueError(f'agent "sessions" must be one of: {", ".join(ADAPTERS)}')
+    for key in AGENT_MODELS:
+        if key in raw and not (isinstance(raw[key], str) and raw[key].strip()):
+            raise ValueError(f'agent "{key}" must be a model name')
     agent = {k: v for k, v in {**AGENT_DEFAULTS[sessions], **raw}.items() if k not in RETIRED_AGENT}
     validate_open_settings("agent", agent, "{session}")
     return agent

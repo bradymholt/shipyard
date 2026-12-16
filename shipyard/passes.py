@@ -69,14 +69,15 @@ SMALL_PR_LINES = 100
 SMALL_PR_FILES = 5
 
 
-def pass_model(setting, snap):
-    """The model a pass runs on, from its rules.models entry; None leaves the agent's default."""
-    if not isinstance(setting, dict):
+def pass_model(setting, agent, snap):
+    """The model a pass runs on: its rules.models entry over the agent's model pair; None leaves the CLI's default."""
+    if isinstance(setting, str):
         return setting
+    models = {"model": agent.get("model"), "small": agent.get("small_model"), **(setting or {})}
     lines = (snap.get("additions") or 0) + (snap.get("deletions") or 0)
     files = snap.get("changed_files")
     small = snap.get("author_bot") or (files is not None and lines <= SMALL_PR_LINES and files <= SMALL_PR_FILES)
-    return setting.get("small") if small and "small" in setting else setting.get("model")
+    return models["small"] if small and models["small"] else models["model"]
 
 
 class SafeDict(dict):
