@@ -619,7 +619,6 @@ function conversation(data) {
   return [...comments, ...reviews, ...threads].filter((c) => c.at && !isBot(c.author)).sort((a, b) => a.at.localeCompare(b.at));
 }
 
-// The comment a thread reply answers, as the thread's first line: muted, and clamped to two lines when long.
 function parentHtml(p) {
   if (!p) return "";
   const body = (p.body || "").replace(/<!--[\s\S]*?-->/g, "").trim();
