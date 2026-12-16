@@ -601,7 +601,7 @@ function nextSection(pr) {
 
 const REVIEW_VERBS = { APPROVED: "approved", CHANGES_REQUESTED: "requested changes", COMMENTED: "reviewed" };
 const LONG_COMMENT = 600;
-const LONG_PARENT = 280;
+const LONG_PARENT = 120;
 
 // What people said on the PR: comments, reviews that came with a note, and each open code thread
 // as its latest comment from someone else, under the comment it answers, and answered once your
@@ -622,10 +622,11 @@ function conversation(data) {
 function parentHtml(p) {
   if (!p) return "";
   const body = (p.body || "").replace(/<!--[\s\S]*?-->/g, "").trim();
-  const long = body.length > LONG_PARENT && !longOpen.has(p.id);
-  return `<div class="cv-parent"><div class="cv-meta"><strong>${fromOthers(p.author) ? esc(p.author.login) : "You"}</strong><span>wrote</span></div>
-    <div class="cv-body">${fmtMarkdown(long ? `${body.slice(0, LONG_PARENT)}…` : body)}</div>
-    ${long ? `<button type="button" class="cv-more" data-cv-more="${esc(p.id)}">Show all</button>` : ""}</div>`;
+  const clamped = (body.length > LONG_PARENT || body.includes("\n")) && !longOpen.has(p.id);
+  return `<div class="cv-parent${clamped ? " clamped" : ""}">
+    <div class="cv-meta"><strong>${fromOthers(p.author) ? esc(p.author.login) : "You"}</strong><a href="${esc(p.url || "")}" target="_blank" rel="noopener">${agoSpan(p.createdAt)}</a></div>
+    <div class="cv-body">${fmtMarkdown(body)}</div>
+    ${clamped ? `<button type="button" class="cv-more" data-cv-more="${esc(p.id)}">Show all</button>` : ""}</div>`;
 }
 
 function commentHtml(c, full) {
@@ -643,10 +644,10 @@ function commentHtml(c, full) {
         <div class="cv-body">${fmtMarkdown((r.body || "").replace(/<!--[\s\S]*?-->/g, "").trim())}</div></div>`).join("")
     : mine ? "" : `<div class="nc-actions"><button type="button" data-cv-reply="${esc(c.id)}">Reply</button></div>`;
   return `<div class="cv-item${mine ? " mine" : ""}${answered.has(c.id) ? " answered" : ""}">
-    <div class="cv-meta">${c.author.avatarUrl ? `<img src="${esc(c.author.avatarUrl)}" alt="">` : ""}<strong>${esc(c.author.login)}</strong>
-      ${c.verb ? `<span>${esc(c.verb)}</span>` : ""}<a href="${esc(c.url || "")}" target="_blank" rel="noopener">${agoSpan(c.at)}</a></div>
     ${c.where ? `<div class="cv-where">on <code>${esc(c.where)}</code></div>` : ""}
     ${parentHtml(c.parent)}
+    <div class="cv-meta">${c.author.avatarUrl ? `<img src="${esc(c.author.avatarUrl)}" alt="">` : ""}<strong>${esc(c.author.login)}</strong>
+      ${c.verb ? `<span>${esc(c.verb)}</span>` : ""}<a href="${esc(c.url || "")}" target="_blank" rel="noopener">${agoSpan(c.at)}</a></div>
     ${body.trim() ? `<div class="cv-body">${fmtMarkdown(long ? `${body.slice(0, LONG_COMMENT)}…` : body)}</div>` : ""}
     ${long ? `<button type="button" class="cv-more" data-cv-more="${esc(c.id)}">Show all</button>` : ""}
     ${reply}</div>`;
