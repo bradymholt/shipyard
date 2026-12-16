@@ -138,10 +138,6 @@ FIELDS = [
            help="Where Shipyard finds your sessions, and which CLI runs passes. Fills in everything under Advanced."),
     _field("agent", ("agent", "model"), "text", "Model", lambda cfg: _agent(cfg).get("model", ""), parent=("agent",),
            to_raw=lambda v: v.strip(), help="The model every pass runs on, passed to the CLI as --model. Empty uses its default."),
-    _field("agent", ("agent", "small_model"), "text", "Model for small PRs",
-           lambda cfg: _agent(cfg).get("small_model", ""), parent=("agent",), to_raw=lambda v: v.strip(),
-           help=f"Used instead for a bot's PR, or one changing at most {passes.SMALL_PR_LINES} lines "
-                f"in at most {passes.SMALL_PR_FILES} files."),
     *_open_fields("agent", "{session}"),
     _field("agent", ("agent", "name"), "text", "Agent name", lambda cfg: _agent(cfg)["name"], parent=("agent",),
            group="advanced", help="What buttons call it."),
