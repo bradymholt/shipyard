@@ -19,7 +19,8 @@ rule and trust settings that decide what the server does on its own.
         "command": ["open", "claude://resume?session={session}"]
       },                       // (each "sessions" brings its own defaults for the rest)
       "rules": { "nudge": { "after_hours": 24 }, "passes": { "ci_failed": "ask" },
-                 "models": { "pre_review": "sonnet" } },  // per pass; unset uses the agent's default
+                 "models": { "pre_review": { "small": "sonnet" } } },  // per pass: a model, or one for
+                                    // small and bot PRs; unset uses the agent's default
       "auto": { "rerun_checks": { "when": "confidence >= high", "max_per_pr": 2 } },
       "views": ["acme", "me/tools, acme/web"],  // the page's views: repos, orgs, or
                                                 // users; the settings page edits these
@@ -201,6 +202,13 @@ def validate_agent(raw):
     return agent
 
 
+def valid_model(value):
+    if isinstance(value, dict):
+        return bool(value) and not set(value) - {"model", "small"} and \
+            all(isinstance(v, str) and v.strip() for v in value.values())
+    return isinstance(value, str) and bool(value.strip())
+
+
 def validate_rules(raw):
     if not isinstance(raw, dict):
         raise ValueError('"rules" must be an object')
@@ -227,9 +235,11 @@ def validate_rules(raw):
             bad = sorted(set(value) - set(RULE_DEFAULTS["passes"]))
             if bad:
                 raise ValueError(f"{name} for unknown pass(es): {', '.join(bad)}")
-            if any(not isinstance(text, str) or (name == "models" and not text.strip()) for text in value.values()):
-                kind = "a model name" if name == "models" else "a string"
-                raise ValueError(f'rules "{name}" must map each pass to {kind}')
+            if name == "instructions" and any(not isinstance(text, str) for text in value.values()):
+                raise ValueError('rules "instructions" must map each pass to a string')
+            if name == "models" and not all(valid_model(m) for m in value.values()):
+                raise ValueError('rules "models" must map each pass to a model name or '
+                                 '{"model": name, "small": name}')
             rules[name] = dict(value)
         elif name in RETIRED_PROMPTS and isinstance(value, dict) and not set(value) - {"prompt"}:
             rules[name] = True
