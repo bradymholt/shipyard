@@ -18,7 +18,9 @@ rule and trust settings that decide what the server does on its own.
         "url": "claude://resume?session={session}",
         "command": ["open", "claude://resume?session={session}"]
       },                       // (each "sessions" brings its own defaults for the rest)
-      "rules": { "nudge": { "after_hours": 24 }, "passes": { "ci_failed": "ask" } },
+      "rules": { "nudge": { "after_hours": 24 }, "passes": { "ci_failed": "ask" },
+                 "models": { "pre_review": { "small": "sonnet" } } },  // per pass: a model, or one for
+                                    // small and bot PRs; unset uses the agent's default
       "auto": { "rerun_checks": { "when": "confidence >= high", "max_per_pr": 2 } },
       "views": ["acme", "me/tools, acme/web"],  // the page's views: repos, orgs, or
                                                 // users; the settings page edits these
@@ -110,6 +112,7 @@ RULE_DEFAULTS = {
         "re_review": "auto",
     },
     "instructions": {},  # per pass, added to its prompt
+    "models": {},  # per pass, the agent's model; unset uses the agent's default
 }
 RULE_THRESHOLDS = {"nudge": "after_hours", "ask_rereview": "after_hours"}
 # Rules that once took a {"prompt"}; a config that still sets one means the rule is on.
@@ -199,6 +202,13 @@ def validate_agent(raw):
     return agent
 
 
+def valid_model(value):
+    if isinstance(value, dict):
+        return bool(value) and not set(value) - {"model", "small"} and \
+            all(isinstance(v, str) and v.strip() for v in value.values())
+    return isinstance(value, str) and bool(value.strip())
+
+
 def validate_rules(raw):
     if not isinstance(raw, dict):
         raise ValueError('"rules" must be an object')
@@ -219,14 +229,17 @@ def validate_rules(raw):
                 if mode not in PASS_MODES:
                     raise ValueError(f'rules "passes" "{pass_name}" must be "auto", "ask" or false')
             rules[name] = {**default, **value}
-        elif name == "instructions":
+        elif name in ("instructions", "models"):
             if not isinstance(value, dict):
-                raise ValueError('rules "instructions" must be an object')
+                raise ValueError(f'rules "{name}" must be an object')
             bad = sorted(set(value) - set(RULE_DEFAULTS["passes"]))
             if bad:
-                raise ValueError(f"instructions for unknown pass(es): {', '.join(bad)}")
-            if any(not isinstance(text, str) for text in value.values()):
+                raise ValueError(f"{name} for unknown pass(es): {', '.join(bad)}")
+            if name == "instructions" and any(not isinstance(text, str) for text in value.values()):
                 raise ValueError('rules "instructions" must map each pass to a string')
+            if name == "models" and not all(valid_model(m) for m in value.values()):
+                raise ValueError('rules "models" must map each pass to a model name or '
+                                 '{"model": name, "small": name}')
             rules[name] = dict(value)
         elif name in RETIRED_PROMPTS and isinstance(value, dict) and not set(value) - {"prompt"}:
             rules[name] = True

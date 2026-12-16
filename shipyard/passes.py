@@ -64,6 +64,21 @@ TITLES = {"feedback": "Address feedback", "ci_failed": "Fix CI",
           "conflicts": "Resolve conflicts"}
 
 
+# A PR this small, or any bot's PR, takes a pass's "small" model.
+SMALL_PR_LINES = 100
+SMALL_PR_FILES = 5
+
+
+def pass_model(setting, snap):
+    """The model a pass runs on, from its rules.models entry; None leaves the agent's default."""
+    if not isinstance(setting, dict):
+        return setting
+    lines = (snap.get("additions") or 0) + (snap.get("deletions") or 0)
+    files = snap.get("changed_files")
+    small = snap.get("author_bot") or (files is not None and lines <= SMALL_PR_LINES and files <= SMALL_PR_FILES)
+    return setting.get("small") if small and "small" in setting else setting.get("model")
+
+
 class SafeDict(dict):
     def __missing__(self, key):
         return ""

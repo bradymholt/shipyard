@@ -31,6 +31,10 @@ class Config(unittest.TestCase):
     def test_rules_validation(self):
         self.assertEqual(validate_rules({"instructions": {"ci_failed": "Flaky specs live in spec/system."}})["instructions"],
                          {"ci_failed": "Flaky specs live in spec/system."})
+        self.assertEqual(validate_rules({"models": {"pre_review": "sonnet"}})["models"], {"pre_review": "sonnet"})
+        self.assertEqual(validate_rules({})["models"], {})
+        self.assertEqual(validate_rules({"models": {"pre_review": {"small": "sonnet"}}})["models"]["pre_review"],
+                         {"small": "sonnet"})
         self.assertIs(validate_rules({"nudge": False})["nudge"], False)
         self.assertEqual(validate_rules({"nudge": True})["nudge"], {"after_hours": 24})
         self.assertEqual(validate_rules({"passes": {"pre_review": "ask"}})["passes"]["pre_review"], "ask")
@@ -38,9 +42,20 @@ class Config(unittest.TestCase):
                       "a config from before the prompt was retired still loads")
         for bad in ({"address_feedback": {"other": 1}}, {"nudge": {"after_days": 1}}, {"nudge": {"after_hours": 0}}, {"merge": "yes"},
                     {"passes": {"pre_review": "sometimes"}}, {"passes": {"lint": "auto"}}, {"unknown": 1},
-                    {"instructions": {"lint": "x"}}, {"instructions": {"ci_failed": 3}}):
+                    {"instructions": {"lint": "x"}}, {"instructions": {"ci_failed": 3}},
+                    {"models": {"lint": "sonnet"}}, {"models": {"pre_review": " "}},
+                    {"models": {"pre_review": {"tiny": "sonnet"}}}, {"models": {"pre_review": {"small": {"model": "x"}}}}):
             with self.subTest(bad=bad), self.assertRaises(ValueError):
                 validate_rules(bad)
+
+    def test_small_and_bot_prs_take_the_small_model(self):
+        setting = {"model": "opus", "small": "sonnet"}
+        small = {"additions": 60, "deletions": 40, "changed_files": 5}
+        self.assertEqual(passes.pass_model(setting, small), "sonnet")
+        self.assertEqual(passes.pass_model(setting, {**small, "deletions": 41}), "opus")
+        self.assertEqual(passes.pass_model(setting, {"additions": 900, "changed_files": 30, "author_bot": True}), "sonnet")
+        self.assertIsNone(passes.pass_model({"small": "sonnet"}, {**small, "changed_files": 6}))
+        self.assertEqual(passes.pass_model("sonnet", {}), "sonnet")
 
     def test_pass_instructions_go_before_the_answer_format(self):
         prompt = passes.render("ci_failed", {}, "Flaky specs live in spec/system.")

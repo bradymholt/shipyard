@@ -718,7 +718,8 @@ class Orchestrator:
                 # else's PR, only yours apply.
                 result = adapter.run(cwd, prompt, passes.ANSWER_SCHEMA, mode, session, new_session,
                                      untrusted=not snap["mine"],
-                                     name=pass_session_title(name, snap, pin_after, kept))
+                                     name=pass_session_title(name, snap, pin_after, kept),
+                                     model=passes.pass_model(self.config["rules"]["models"].get(name), snap))
         except AgentError as e:
             return self.fail_pass(row, str(e))
         answer = passes.clean_answer(result["answer"])

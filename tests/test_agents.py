@@ -129,6 +129,9 @@ class ClaudeSessions(HomeCase):
         self.assertEqual(ClaudeCode().command("hi", {}, "fresh", None, "x", name="Fix it (#7)")[-2:], ["--name", "Fix it (#7)"])
         self.assertEqual(fresh[fresh.index("--session-id") + 1], "new-id")
         self.assertNotIn("--setting-sources", fresh)
+        self.assertNotIn("--model", fresh)
+        sonnet = ClaudeCode().command("hi", {}, "fresh", None, "x", model="sonnet")
+        self.assertEqual(sonnet[sonnet.index("--model") + 1], "sonnet")
         theirs = ClaudeCode().command("hi", {}, "fresh", None, "x", untrusted=True)
         self.assertEqual(theirs[theirs.index("--setting-sources") + 1], "user")
         allowed = theirs[theirs.index("--allowedTools"):theirs.index("--disallowedTools")]
@@ -198,6 +201,8 @@ class CodexSessions(HomeCase):
         self.assertFalse(out["answer"]["resume"])  # no headless fork: a fresh session instead
         out = Codex().run(self.checkout, "q", {}, mode="resume", session_id="c1")
         self.assertTrue(out["answer"]["resume"])
+        argv = Codex().command("q", "schema.json", "last.txt", "resume", "c1", model="gpt-5")
+        self.assertEqual(argv[argv.index("--model") + 1:argv.index("resume")], ["gpt-5"])
 
 
 class ParseAnswer(unittest.TestCase):

@@ -13,5 +13,8 @@
     "mode": "url",
     "url": "claude://resume?session={session}",
     "command": ["open", "claude://resume?session={session}"]
+  },
+  "rules": {
+    "models": {}
   }
 }

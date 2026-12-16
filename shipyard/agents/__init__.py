@@ -207,10 +207,11 @@ class Adapter:
         return processes_in(self.process_name, path)
 
     def run(self, cwd, prompt, schema, mode="fresh", session_id=None, new_session_id=None, untrusted=False,
-            name=None):
+            name=None, model=None):
         """One headless turn. mode is "fresh", "resume" or "fork"; untrusted is set for
         someone else's PR, whose checkout may carry agent settings; name titles a session
-        Shipyard keeps, where the agent supports it. Returns
+        Shipyard keeps, where the agent supports it; model, when set, overrides the agent's
+        default model. Returns
         {"session_id": id of the session that holds the turn, "answer": dict}."""
         raise NotImplementedError
 
