@@ -172,7 +172,7 @@ What each rule does is code; whether and when it fires is config, under `rules` 
   "rules": {
     "nudge": { "after_hours": 48 },
     "merge": false,
-    "passes": { "feedback": "auto", "re_review": "ask" },
+    "passes": { "feedback": false, "re_review": "ask" },
     "instructions": { "ci_failed": "Specs under spec/system are often flaky; prefer a re-run there." },
     "models": { "pre_review": { "small": "sonnet" }, "re_review": "sonnet" }
   },
@@ -213,7 +213,7 @@ A pass runs your agent's CLI (`claude`, or `codex` with `"sessions": "codex"`) h
 | Pass | Default | Runs when | Can propose |
 |---|---|---|---|
 | `ci_failed` | `auto` | CI fails on your PR; the agent reads the failing job's log and tells flaky from real | Re-run failed jobs, Apply fix |
-| `feedback` | `false` | A reviewer requests changes on your PR; `auto` has the agent draft a plan and replies | Post reply |
+| `feedback` | `auto` | A reviewer requests changes on your PR; the agent drafts a plan and replies | Post reply |
 | `pre_review` | `ask` | Your review is requested | A pending review, or Approve |
 | `re_review` | `auto` | Your review is requested again, or the author answered every thread you opened | Approve |
 

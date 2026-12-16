@@ -106,7 +106,7 @@ RULE_DEFAULTS = {
     "image_sign_off": True,
     "queue_rerun": True,
     "passes": {
-        "feedback": False,
+        "feedback": "auto",
         "ci_failed": "auto",
         "pre_review": "ask",
         "re_review": "auto",
