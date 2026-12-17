@@ -420,16 +420,16 @@ try {
   await page.waitForSelector('.card[data-key="o/r#201"] .next-row');
   check((await chipText(page, 201))?.trim() === "Review", "review request → Review");
   await page.waitForSelector(".batch-group .batch-row", { timeout: 10000 }).catch(() => {});
-  const batch = page.locator(".batch-group");
+  const batch = page.locator(".batch-group", { hasText: "Ready to approve" });
   check(await batch.locator(".batch-row").count() === 2 && await batch.locator('.batch-row[data-key="o/r#201"]').count() === 0,
-    "bot PRs pre-reviewed as a clean high-confidence approve gather in Ready to approve, and nothing else does");
+    "PRs pre-reviewed as a clean high-confidence approve gather in Ready to approve, and nothing else does");
   await batch.locator('input[data-batch-key="o/r#209"]').click();
-  check(await page.locator("button.batch-approve").textContent() === "Approve 1", "unchecking a row leaves it out of the batch");
+  check(await batch.locator("button.batch-run").textContent() === "Approve 1", "unchecking a row leaves it out of the batch");
   const batched = page.waitForRequest((r) => r.url().includes("api/batch-approve"));
-  await page.locator("button.batch-approve").click();
+  await batch.locator("button.batch-run").click();
   check(JSON.parse((await batched).postData()).cards.length === 1, "Approve sends only the checked PRs");
   check(await page.locator(".lane").nth(1).locator('.card[data-key="o/r#208"]').count() === 1
-    && await page.locator(".batch-group").count() === 0, "an approved PR moves to Review submitted at once, and a group of one goes back to a card");
+    && await page.locator(".batch-group", { hasText: "Ready to approve" }).count() === 0, "an approved PR moves to Review submitted at once, and a group of one goes back to a card");
   check((await page.locator('.card[data-key="o/r#201"] .card-meta').textContent()).endsWith("+10 −2") && mineSizes === 0,
     "a review card shows its line counts; your own cards don't");
   check((await chipText(page, 202))?.includes("Re-review · 2 of 3 addressed"), "re-request → Re-review · 2 of 3 addressed");
@@ -454,6 +454,14 @@ try {
   await page.locator('#sidebar [data-pr-action="approve_workflows"]').click();
   await page.waitForFunction(() => !document.querySelector('#sidebar [data-pr-action="approve_workflows"]'), null, { timeout: 5000 }).catch(() => {});
   check(!(await chipText(page, 206))?.includes("Approve workflows"), "Approve workflows approves the runs and the step clears");
+  const forks = page.locator(".batch-group", { hasText: "hu's fork PRs" });
+  check(await forks.locator(".batch-row").count() === 2 && await page.locator('.batch-row[data-key="o/r#206"]').count() === 0,
+    "one author's fork PRs waiting on workflows gather in a group of their own");
+  const approvedRuns = page.waitForRequest((r) => r.url().includes("action=approve_workflows"));
+  await forks.locator("button.batch-run").click();
+  await approvedRuns;
+  check(await page.locator(".batch-group", { hasText: "hu's fork PRs" }).count() === 0 && (await chipText(page, 210))?.trim() === "Review",
+    "Approve workflows for a group clears each PR's step at once");
   await page.keyboard.press("Escape");
   await page.locator('.card[data-key="o/r#201"] .next-row').click();
   await page.waitForSelector('#sidebar [data-pr-action="submit_draft_review"]');
