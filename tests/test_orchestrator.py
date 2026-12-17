@@ -234,6 +234,12 @@ class SharedCosts(OrchestratorCase):
         self.gh.put(pr_node(head="bbb", running=2), "author:@me")
         self.poll()
         self.assertEqual(self.comp.poll_delay(), 15)
+        self.gh.put(pr_node(head="ccc"), "author:@me")
+        self.poll()
+        self.assertEqual(self.comp.poll_delay(), 60)
+        self.gh.put(pr_node(number=2, author="dev", running=1, requested=(VIEWER,)), "review-requested:@me")
+        self.poll()
+        self.assertEqual(self.comp.poll_delay(), 15)
 
     def test_a_comment_after_the_merge_brings_back_a_reply_step_without_reacting(self):
         from shipyard.poll import page_pr
