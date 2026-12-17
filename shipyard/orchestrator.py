@@ -67,6 +67,15 @@ def batch_approvable(card, snap):
         and snap.get("ci") == "SUCCESS" and card.get("head") and card.get("head") == snap.get("head"))
 
 
+def batch_mergeable(view, steps):
+    """Someone else's PR you approved at its current head, green, with Merge as its next step."""
+    review = view.get("my_review") or {}
+    return bool(
+        not view.get("mine") and view.get("state") == "OPEN" and view.get("ci") == "SUCCESS"
+        and review.get("state") == "APPROVED" and review.get("commit") == view.get("head")
+        and any(s["kind"] == "merge" for s in steps))
+
+
 def approved_shape(snap):
     return [snap.get("title"), snap.get("additions"), snap.get("deletions"), snap.get("changed_files")]
 
@@ -1343,6 +1352,29 @@ class Orchestrator:
                 results[card_id] = {"ok": False, "error": str(e)}
         return {"ok": True, "results": results}
 
+    def batch_merge(self, keys):
+        """Merge each PR, one at a time since merges in one repo can conflict, checking each again first."""
+        results = {}
+        for key in keys:
+            snap = self.db.pr(key)
+            view = snap and self.pr_view(snap)
+            open_cards = [self.card_view(c) for c in self.db.cards(key) if c["status"] == "open"] if snap else []
+            if not view or not batch_mergeable(view, rules.next_steps(view, self.config["rules"], open_cards)):
+                results[key] = {"ok": False, "error": "It changed since the page showed it."}
+                continue
+            try:
+                self.do_action(key, "merge", {})
+                results[key] = {"ok": True}
+            except Exception as e:
+                results[key] = {"ok": False, "error": str(e)}
+        return {"ok": True, "results": results}
+
+    def pr_view(self, snap):
+        key = snap["key"]
+        on_base = {} if "failing" in (snap.get("pending") or {}) else self.base_failures.get(key, {})
+        return {**snap, **(snap.get("pending") or {}), **self.stacks.get(key, {}), **on_base,
+                "approval_runs": self.approval_runs(snap), "approval_dismissed": self.db.approval_dismissed(key)}
+
     def undo(self, card_id):
         card = self.db.card(card_id)
         handled = (card or {}).get("handled") or {}
@@ -1510,8 +1542,7 @@ class Orchestrator:
         for snap in self.db.prs():
             key = snap["key"]
             on_base = {} if "failing" in (snap.get("pending") or {}) else self.base_failures.get(key, {})
-            view = {**snap, **(snap.get("pending") or {}), **self.stacks.get(key, {}), **on_base,
-                    "approval_runs": self.approval_runs(snap), "approval_dismissed": self.db.approval_dismissed(key)}
+            view = self.pr_view(snap)
             pin = self.db.pin(key)
             session = None
             if pin and pin.get("session_id") and pin.get("path"):
@@ -1527,10 +1558,12 @@ class Orchestrator:
             exchange = done[-1] if done else None
             path = pin.get("path") if pin else None
             auto = None if snap["mine"] else self.auto_approve_setting(snap)
+            steps = rules.next_steps(view, self.config["rules"], open_cards, now)
             prs[key] = {
                 "chip": rules.memory_chip(view, self.config["rules"], now, self.db.snooze(key),
                                           self.db.last_logged(key, actions.NUDGED)),
-                "steps": rules.next_steps(view, self.config["rules"], open_cards, now),
+                "steps": steps,
+                "batchMerge": batch_mergeable(view, steps),
                 # What the server last saw, so the page can tell which of them is behind.
                 "updated": snap.get("updated"), "head": snap.get("head"), "ci": snap.get("ci"),
                 "state": snap.get("state"), "dropped": bool(snap.get("dropped")),

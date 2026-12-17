@@ -63,7 +63,7 @@ class Handler(http.server.SimpleHTTPRequestHandler):
     CHECKOUT_ACTIONS = {"/open-in-main", "/branch-worktree"}
     API_ACTIONS = {"/api/snooze", "/api/pin", "/api/unpin", "/api/run-pass", "/api/agent-session",
                          "/api/card-action", "/api/dismiss", "/api/dismiss-approval", "/api/undo", "/api/cancel-wait",
-                         "/api/pr-action", "/api/auto-approve", "/api/batch-approve",
+                         "/api/pr-action", "/api/auto-approve", "/api/batch-approve", "/api/batch-merge",
                          "/api/check-now", "/api/watching", "/api/rescan-worktrees", "/api/settings",
                          "/api/current-view", "/api/automation",
                          "/api/welcome"}
@@ -302,6 +302,7 @@ class Handler(http.server.SimpleHTTPRequestHandler):
             "automation": lambda c: c.turn_on_automation(),
             "welcome": lambda c: c.dismiss_welcome(),
             "batch-approve": lambda c: c.batch_approve([int(i) for i in body.get("cards") or []]),
+            "batch-merge": lambda c: c.batch_merge([str(k) for k in body.get("keys") or []]),
             "auto-approve": lambda c: c.set_auto_approve(arg("key"), body.get("on")),
             "pr-action": lambda c: c.do_action(arg("key"), arg("action"), body.get("payload") or {},
                                                int(arg("card")) if arg("card") else None),

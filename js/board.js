@@ -3,7 +3,7 @@ import { $, listBody, LS, narrowViewport, saveStoredSet, state, storedSet } from
 import { AGENT_ICONS, agoSpan, busy, DEFAULT_AGENT_ICON, EMPTY_ICON, esc, fmtCode, ICONS, labelColors, LANE_CHEVRON, LAUNCH_ICON, showError, timeAgo } from "./html.js";
 import { apiCall, apiJson, apiPost, getCurrentRepo, serverStatusHtml, worktreeFor } from "./server.js";
 import { applyServerPrs, fetchMergedPage, githubProblem, MERGED_INITIAL, MERGED_MAX_PAGES_PER_CLICK, MERGED_SEARCHES, MERGED_STEP, mergeMergedLists, ownerType, prKey, viewTargets } from "./data.js";
-import { agentName, awaitingReview, stackParents, ciOk, findPr, markReviewed, serverSteps, isClosed, rollupState, serverPr, hasNewCommitsSinceReview, hasUnreadComment, changedFor, isReviewedMerge, isSnoozed, isUnseen, laneOf, markSeen, matchesFilter, needsYou, nextChip, reviewedMergedItems, reviewItem, reviewLaneOf, reviewRequestedForViewer, sortComparator } from "./prs.js";
+import { agentName, awaitingReview, stackParents, ciOk, findPr, markMerged, markReviewed, serverSteps, isClosed, rollupState, serverPr, hasNewCommitsSinceReview, hasUnreadComment, changedFor, isReviewedMerge, isSnoozed, isUnseen, laneOf, markSeen, matchesFilter, needsYou, nextChip, reviewedMergedItems, reviewItem, reviewLaneOf, reviewRequestedForViewer, sortComparator } from "./prs.js";
 import { insightsHtml, stackedPanels } from "./insights.js";
 import { maybeShowWelcome } from "./welcome.js";
 import { closeSidebar, openSidebar, PASS_LABELS, renderSidebar, sessionTarget, sidebarKey } from "./sidebar.js";
@@ -422,35 +422,87 @@ function prCard(pr, parent, showAutoMerge = false, reviewMode = false) {
 
 const batchCard = (pr) => (serverPr(pr)?.cards || []).find((c) => c.batch);
 const workflowStep = (pr) => serverSteps(pr).find((s) => s.kind === "approve_workflows");
+const authorOf = (group) => esc(group.prs[0].author?.login || "ghost");
+
+// Next steps that are safe to take on several PRs at once: no input, nothing posted
+// you haven't read. A PR joins the first kind it fits; a group needs two.
+const BATCHES = {
+  approve: {
+    fits: batchCard,
+    group: () => "",
+    title: "Ready to approve",
+    note: () => `<span class="batch-note" title="Pre-reviewed as approve with high confidence and no comments, checks passing, and unchanged since">High confidence · no comments · checks passing</span>`,
+    button: (n) => `Approve ${n}`,
+    after: () => "No review text is posted",
+    rowNote: (pr) => batchCard(pr)?.proposals?.[0]?.reason || "",
+    settle: (pr, cp) => {
+      cp.cards = (cp.cards || []).filter((c) => !c.batch);
+      markReviewed(pr, "APPROVED");
+    },
+    run: async (prs) => {
+      const cards = new Map(prs.map((pr) => [batchCard(pr).id, prKey(pr)]));
+      const { results } = await apiCall("api/batch-approve", { cards: [...cards.keys()] });
+      return Object.entries(results).filter(([, r]) => !r.ok).map(([id, r]) => `${cards.get(Number(id))}: ${r.error}`);
+    },
+    failed: "Some weren't approved",
+  },
+  // Each fork author gets a group of their own: approving their workflows runs their code.
+  workflows: {
+    fits: workflowStep,
+    group: (pr) => `${pr.repository?.nameWithOwner}\n${pr.author?.login || "ghost"}`,
+    title: "Approve workflows",
+    note: (group) => `<span class="batch-note">${authorOf(group)}'s fork PRs</span>`,
+    button: (n) => `Approve workflows for ${n}`,
+    after: (group) => `Runs ${authorOf(group)}'s code in CI`,
+    rowNote: (pr) => [...new Set((workflowStep(pr)?.runs || []).map((r) => r.name).filter(Boolean))].join(", "),
+    settle: (pr, cp) => { cp.steps = (cp.steps || []).filter((s) => s.kind !== "approve_workflows"); },
+    run: async (prs) => {
+      const outcomes = await Promise.allSettled(prs.map((pr) =>
+        apiCall(`api/pr-action?key=${encodeURIComponent(prKey(pr))}&action=approve_workflows`, { payload: { runs: workflowStep(pr).runs.map((r) => r.id) } })));
+      return outcomes.map((o, i) => o.status === "rejected" ? `${prKey(prs[i])}: ${o.reason.message}` : null).filter(Boolean);
+    },
+    failed: "Some workflows weren't approved",
+  },
+  merge: {
+    fits: (pr) => serverPr(pr)?.batchMerge,
+    group: () => "",
+    title: "Ready to merge",
+    note: () => `<span class="batch-note" title="You approved the current commit, checks passing, and nothing blocks the merge">Approved at the latest commit · checks passing</span>`,
+    button: (n) => `Merge ${n}`,
+    after: () => "One at a time; a conflict stops only that one",
+    rowNote: () => "",
+    settle: (pr) => markMerged(pr),
+    run: async (prs) => {
+      const { results } = await apiCall("api/batch-merge", { keys: prs.map(prKey) });
+      return Object.entries(results).filter(([, r]) => !r.ok).map(([key, r]) => `${key}: ${r.error}`);
+    },
+    failed: "Some weren't merged",
+  },
+};
 
 const batchSkipped = new Set();  // PR keys unchecked in a batch group
 let batchGroups = [];
 
-// Each fork author gets a group of their own: approving their workflows runs their code.
 function laneBatchGroups(prs) {
-  const groups = [];
-  const approvable = prs.filter(batchCard);
-  if (approvable.length > 1) groups.push({ kind: "approve", prs: approvable });
-  const byAuthor = new Map();
+  const byKey = new Map();
   for (const pr of prs) {
-    if (!workflowStep(pr) || approvable.includes(pr)) continue;
-    const who = `${pr.repository?.nameWithOwner}\n${pr.author?.login || "ghost"}`;
-    byAuthor.set(who, [...(byAuthor.get(who) || []), pr]);
+    const kind = Object.keys(BATCHES).find((k) => BATCHES[k].fits(pr));
+    if (!kind) continue;
+    const key = `${kind}\n${BATCHES[kind].group(pr)}`;
+    if (!byKey.has(key)) byKey.set(key, { kind, prs: [] });
+    byKey.get(key).prs.push(pr);
   }
-  for (const group of byAuthor.values()) if (group.length > 1) groups.push({ kind: "workflows", prs: group });
+  const groups = [...byKey.values()].filter((g) => g.prs.length > 1);
+  for (const group of groups) group.index = batchGroups.push(group) - 1;
   return groups;
 }
 
-function batchRowNote(kind, pr) {
-  if (kind === "approve") return batchCard(pr)?.proposals?.[0]?.reason || "";
-  return [...new Set((workflowStep(pr)?.runs || []).map((r) => r.name).filter(Boolean))].join(", ");
-}
-
-function batchGroupHtml(group, index) {
+function batchGroupHtml(group) {
+  const batch = BATCHES[group.kind];
   const picked = group.prs.filter((pr) => !batchSkipped.has(prKey(pr))).length;
   const rows = group.prs.map((pr) => {
     const key = prKey(pr);
-    const note = batchRowNote(group.kind, pr);
+    const note = batch.rowNote(pr);
     return `
       <div class="${cardClasses(pr, "batch-row")}" data-key="${esc(key)}" tabindex="0">
         <input type="checkbox" class="batch-pick" data-batch-key="${esc(key)}" aria-label="Include #${pr.number}"${batchSkipped.has(key) ? "" : " checked"}>
@@ -460,51 +512,32 @@ function batchGroupHtml(group, index) {
         </div>
       </div>`;
   }).join("");
-  const author = esc(group.prs[0].author?.login || "ghost");
-  const [title, note, button, after] = group.kind === "approve"
-    ? ["Ready to approve", `<span class="batch-note" title="Pre-reviewed as approve with high confidence and no comments, checks passing, and unchanged since">High confidence · no comments · checks passing</span>`,
-      `Approve ${picked}`, "No review text is posted"]
-    : ["Approve workflows", `<span class="batch-note">${author}'s fork PRs</span>`,
-      `Approve workflows for ${picked}`, `Runs ${author}'s code in CI`];
   return `
     <div class="batch-group">
-      <div class="batch-head"><span class="batch-title">${title}</span>${note}</div>
+      <div class="batch-head"><span class="batch-title">${batch.title}</span>${batch.note(group)}</div>
       ${rows}
-      <div class="batch-actions"><button type="button" class="batch-run" data-batch-group="${index}"${picked ? "" : " disabled"}>${button}</button><span class="batch-note">${after}</span></div>
+      <div class="batch-actions"><button type="button" class="batch-run" data-batch-group="${group.index}"${picked ? "" : " disabled"}>${batch.button(picked)}</button><span class="batch-note">${batch.after(group)}</span></div>
     </div>`;
 }
 
 async function runBatch(group) {
+  const batch = BATCHES[group.kind];
   const picked = group.prs.filter((pr) => !batchSkipped.has(prKey(pr)));
   const keys = picked.map(prKey);
-  const cards = new Map(group.kind === "approve" ? picked.map((pr) => [batchCard(pr).id, prKey(pr)]) : []);
-  const runs = new Map(group.kind === "workflows" ? picked.map((pr) => [prKey(pr), workflowStep(pr).runs.map((r) => r.id)]) : []);
   const edit = () => {
     for (const key of keys) {
       const pr = findPr(key);
       const cp = pr && serverPr(pr);
-      if (!cp) continue;
-      if (group.kind === "approve") {
-        cp.cards = (cp.cards || []).filter((c) => !cards.has(c.id));
-        markReviewed(pr, "APPROVED");
-      } else {
-        cp.steps = (cp.steps || []).filter((s) => s.kind !== "approve_workflows");
-      }
+      if (cp) batch.settle(pr, cp);
     }
   };
+  const sent = batch.run(picked);  // reads each PR's step before the edit drops it
   edit();
   state.inFlightEdits.add(edit);
   render();
-  let failed = [];
+  let failed;
   try {
-    if (group.kind === "approve") {
-      const { results } = await apiCall("api/batch-approve", { cards: [...cards.keys()] });
-      failed = Object.entries(results).filter(([, r]) => !r.ok).map(([id, r]) => `${cards.get(Number(id))}: ${r.error}`);
-    } else {
-      const outcomes = await Promise.allSettled([...runs].map(([key, ids]) =>
-        apiCall(`api/pr-action?key=${encodeURIComponent(key)}&action=approve_workflows`, { payload: { runs: ids } })));
-      failed = outcomes.map((o, i) => o.status === "rejected" ? `${keys[i]}: ${o.reason.message}` : null).filter(Boolean);
-    }
+    failed = await sent;
   } catch (err) {
     failed = [err.message];
   }
@@ -512,7 +545,7 @@ async function runBatch(group) {
   for (const key of keys) batchSkipped.delete(key);
   applyServerPrs();
   render();
-  if (failed.length) showError(failed.join("\n"), group.kind === "approve" ? "Some weren't approved" : "Some workflows weren't approved");
+  if (failed.length) showError(failed.join("\n"), batch.failed);
 }
 
 function sizeSortSelect() {
@@ -591,10 +624,10 @@ function renderBoard() {
   const searching = isSearching();
   if (searching && state.mergedSearch.key !== mergedSearchKey()) searchMerged();
   const recentMerged = searching ? mergedSearchItems() : mergedItems();
+  batchGroups = [];
   let html = `<div class="board${reviewBoard ? " two-lane" : ""}">` + defs.map(([name, color], i) => {
     const inLane = laneItems[i];
-    const groups = reviewBoard && i === 0 ? laneBatchGroups(inLane.filter((pr) => !isSnoozed(pr))) : [];
-    if (i === 0) batchGroups = groups;
+    const groups = laneBatchGroups(inLane.filter((pr) => !isSnoozed(pr) && !pr.isDraft));
     const batched = new Set(groups.flatMap((g) => g.prs.map(prKey)));
     const laneKeys = new Set(inLane.map(prKey));
     const kids = new Map();

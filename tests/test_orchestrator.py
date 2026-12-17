@@ -1133,6 +1133,26 @@ class BatchApprove(OrchestratorCase):
         self.assertFalse([c for c in self.gh.calls if c[1].endswith("/reviews")])
 
 
+class BatchMerge(OrchestratorCase):
+    def approved_bot_pr(self, number, reviewed):
+        approved = {"databaseId": number, "state": "APPROVED", "submittedAt": "2026-10-20T11:00:00Z",
+                    "commit": {"oid": reviewed}}
+        node = pr_node(number=number, author="dependabot", head=f"h{number}", decision="APPROVED", my_review=approved)
+        node["author"]["__typename"] = "Bot"
+        self.gh.put(node, "reviewed-by:@me")
+
+    def test_merges_only_prs_approved_at_their_current_head(self):
+        self.approved_bot_pr(1, reviewed="h1")
+        self.approved_bot_pr(2, reviewed="old")  # pushed to since you approved
+        self.poll()
+        prs = self.comp.page_state()["prs"]
+        self.assertEqual((prs["o/r#1"]["batchMerge"], prs["o/r#2"]["batchMerge"]), (True, False))
+        out = self.comp.batch_merge(["o/r#1", "o/r#2"])["results"]
+        self.assertEqual((out["o/r#1"]["ok"], out["o/r#2"]["ok"]), (True, False))
+        merges = [c[2]["id"] for c in self.gh.calls if c[0] == "graphql" and c[1] == "mutation"]
+        self.assertEqual(merges, ["PR_o/r_1"])
+
+
 class Dropped(OrchestratorCase):
     def test_pr_that_leaves_every_list_is_read_once_then_left(self):
         node = pr_node(number=5, author="alice", requested=[VIEWER])
