@@ -22,6 +22,8 @@ from .settings import MISSING, SECTIONS, fields as setting_fields, save as save_
 from .state import State, iso, now_iso
 
 POLL_SECONDS = 60
+FAST_POLL_SECONDS = 15
+WATCHED_SECONDS = 45  # a visible page says so every 20 seconds
 BASE_CHECKS_SECONDS = 300
 PASS_WORKERS = 2
 # Which passes may propose an action the server presses itself, and on whose PRs.
@@ -158,6 +160,8 @@ class Orchestrator:
         self.github = github or GitHub()
         self.poller = Poller(self.github)
         self.poll_seconds = poll_seconds
+        self.watched_at = None
+        self.my_checks_running = False
         # The last poll's lists and time, so the board shows right away after a restart.
         memory = self.db.poll_memory() or {}
         self.poller.restore(memory)
@@ -213,8 +217,20 @@ class Orchestrator:
                 if not isinstance(e, GitHubError):
                     traceback.print_exc()
                 self.publish()
-            self.wake.wait(self.poll_seconds)
-            self.wake.clear()
+            self.wait_for_next_poll()
+
+    def poll_delay(self):
+        watched = self.watched_at is not None and time.monotonic() - self.watched_at < WATCHED_SECONDS
+        return min(self.poll_seconds, FAST_POLL_SECONDS) if watched or self.my_checks_running else self.poll_seconds
+
+    def wait_for_next_poll(self):
+        started = time.monotonic()
+        # Short waits, so a page coming into view speeds up a wait already under way.
+        while not self.stopped:
+            left = started + self.poll_delay() - time.monotonic()
+            if left <= 0 or self.wake.wait(min(left, 5)):
+                break
+        self.wake.clear()
 
     @property
     def roots(self):
@@ -242,6 +258,11 @@ class Orchestrator:
             print(f"Warning: kept the previous config: {e}")
             return
         self.use_config(config)
+
+    def watching(self):
+        """A tab showing the page: poll often while one is."""
+        self.watched_at = time.monotonic()
+        return {"ok": True}
 
     def poke(self):
         """Poll again soon, e.g. right after an action changed the PR."""
@@ -377,6 +398,8 @@ class Orchestrator:
         self.refresh_stacks()
         self.refresh_base_failures()
         self.refresh_approvals()
+        self.my_checks_running = any(s.get("mine") and s.get("state") == "OPEN" and not s.get("dropped")
+                                     and s.get("checks_running") for s in self.db.prs())
         self.status = {"github": "ok", "lastPoll": now_iso()}
         self.db.set_poll_memory({**self.poller.memory(), "viewer": viewer, "lastPoll": self.status["lastPoll"]})
         self.publish()  # open PRs first; merged history goes out as its own event

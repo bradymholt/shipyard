@@ -170,9 +170,14 @@ export function serverStatusHtml() {
   return `<span class="dot ok"></span>Connected${agent}`;
 }
 
-// The server polls about once a minute; coming back to the tab or the window asks it to look now.
+// The server polls about once a minute, and every 15 seconds while a tab shows the page;
+// coming back to the tab or the window asks it to look now.
 const FOCUS_POLL_MS = 10 * 1000;
 let lastFocusCheck = 0;
+
+export function noteWatching() {
+  if (!document.hidden && serverLive()) apiCall("api/watching").catch(() => {});
+}
 
 // New page code is on disk: reload once nothing would be lost, right away for a hidden tab.
 let reloadTimer = null;
@@ -191,6 +196,7 @@ export function refreshOnFocus() {
   // Showing a tab also focuses its window, so the two events arrive together.
   if (document.hidden || Date.now() - lastFocusCheck < 1000) return;
   lastFocusCheck = Date.now();
+  noteWatching();
   // A poll re-scans checkouts too, so ask for one or the other.
   if (serverLive() && Date.now() - lastPollAt() >= FOCUS_POLL_MS) {
     apiCall("api/check-now").catch(() => {});
