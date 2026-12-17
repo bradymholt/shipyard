@@ -1101,6 +1101,39 @@ class Proposals(OrchestratorCase):
         # the step goes at once, before a poll sees the request
         self.assertEqual(self.comp.page_state()["prs"]["o/r#1"]["steps"], [])
 
+
+class BatchApprove(OrchestratorCase):
+    def bot_pr(self, number, confidence="high"):
+        node = pr_node(number=number, author="dependabot", head=f"h{number}", requested=[VIEWER])
+        node["author"]["__typename"] = "Bot"
+        self.gh.put(node, "review-requested:@me")
+        self.poll()
+        return node, self.comp.db.add_card(f"o/r#{number}", {
+            "kind": "pass", "pass": "pre_review", "head": node["headRefOid"],
+            "proposals": [{"action": "approve", "confidence": confidence, "reason": "bump",
+                           "payload": {"body": "Looks fine."}}]})
+
+    def test_approves_only_clean_high_confidence_bot_prs_with_no_text(self):
+        _, sure = self.bot_pr(1)
+        _, unsure = self.bot_pr(2, confidence="medium")
+        prs = self.comp.page_state()["prs"]
+        flag = lambda key, cid: next(c for c in prs[key]["cards"] if c["id"] == cid)["batch"]  # noqa: E731
+        self.assertEqual((flag("o/r#1", sure), flag("o/r#2", unsure)), (True, False))
+        out = self.comp.batch_approve([sure, unsure])
+        self.assertEqual((out["results"][sure]["ok"], out["results"][unsure]["ok"]), (True, False))
+        reviews = [c for c in self.gh.calls if c[1].endswith("/reviews")]
+        self.assertEqual(reviews, [("POST", "/repos/o/r/pulls/1/reviews", {"commit_id": "h1", "event": "APPROVE"})])
+
+    def test_refuses_a_pr_whose_head_moved_since_the_pre_review(self):
+        node, card = self.bot_pr(1)
+        node["headRefOid"] = "h9"
+        node["commits"]["nodes"][0]["commit"]["oid"] = "h9"
+        self.gh.put(node, "review-requested:@me")
+        self.poll()
+        self.assertFalse(self.comp.batch_approve([card])["results"][card]["ok"])
+        self.assertFalse([c for c in self.gh.calls if c[1].endswith("/reviews")])
+
+
 class Dropped(OrchestratorCase):
     def test_pr_that_leaves_every_list_is_read_once_then_left(self):
         node = pr_node(number=5, author="alice", requested=[VIEWER])

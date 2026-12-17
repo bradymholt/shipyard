@@ -248,6 +248,11 @@ def main():
     gh.put(pr_node(205, author="ed", head="h205", branch="ed/asked", requested_at={"me": ago(days=2)},
                    my_review={"databaseId": 13, "state": "COMMENTED", "submittedAt": ago(days=1),
                               "commit": {"oid": "h205"}, "onBehalfOf": {"nodes": []}}), "reviewed-by:@me")
+    for n, title in ((208, "Bump ws from 8.23.1 to 8.23.2"), (209, "Bump vite from 8.4.1 to 8.4.2")):
+        bump = pr_node(n, author="dependabot", head=f"h{n}", branch=f"dependabot/{n}", requested=["me"],
+                       title=title, updated=ago(hours=13))
+        bump["author"]["__typename"] = "Bot"
+        gh.put(bump, "review-requested:@me")
     gh.put(pr_node(207, author="gus", head="h207", repo="me/tools", branch="gus/arabic-comma", updated=ago(hours=8)),
            "user:@me -author:@me")
     gh.merged["author:@me"] = [pr_node(99, head="h99", branch="me/old-feature", state="MERGED", merged_at=ago(hours=20)),
@@ -291,6 +296,11 @@ def main():
 
     agent = DemoAgent(str(checkout))
     agent.answers = {
+        '"Bump ': {
+            "summary": "A patch bump with a lockfile change only.",
+            "proposals": [{"action": "submit_review", "confidence": "high", "reason": "patch bump, lockfile only",
+                           "payload": {"event": "APPROVE", "body": "Patch bump.", "comments": []}}],
+            "auto_approve": {"on": False, "why": "nothing to re-check"}},
         "reviewer requested changes": {
             "summary": "Rev questions the retry count and wants the backoff capped. Plan: drop `MAX_RETRIES` "
                        "to 3 with jitter, and reply that GitHub doesn't retry failed deliveries.",

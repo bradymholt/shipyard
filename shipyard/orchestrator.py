@@ -56,6 +56,17 @@ PASS_ACTIVITY = {
 }
 
 
+def batch_approvable(card, snap):
+    """A pre-review that says approve, with nothing to read, on a bot's PR that hasn't moved since."""
+    proposals = card.get("proposals") or []
+    return bool(
+        snap and card.get("status") == "open" and card.get("kind") == "pass" and card.get("pass") == "pre_review"
+        and len(proposals) == 1 and proposals[0].get("action") == "approve" and proposals[0].get("confidence") == "high"
+        and snap.get("author_bot") and not snap.get("mine") and snap.get("state") == "OPEN"
+        and not snap.get("draft") and not snap.get("dropped")
+        and snap.get("ci") == "SUCCESS" and card.get("head") and card.get("head") == snap.get("head"))
+
+
 def approved_shape(snap):
     return [snap.get("title"), snap.get("additions"), snap.get("deletions"), snap.get("changed_files")]
 
@@ -1316,6 +1327,22 @@ class Orchestrator:
             self.db.update_card(card_id, status="open")
             raise
 
+    def batch_approve(self, card_ids):
+        """Approve each card's PR with no review text, checking each again first; one failing
+        doesn't stop the rest."""
+        results = {}
+        for card_id in card_ids:
+            card = self.db.card(card_id)
+            if not card or not batch_approvable(card, self.db.pr(card["key"])):
+                results[card_id] = {"ok": False, "error": "It changed since the page showed it."}
+                continue
+            try:
+                self.card_action(card_id, 0, {"body": ""})
+                results[card_id] = {"ok": True}
+            except Exception as e:
+                results[card_id] = {"ok": False, "error": str(e)}
+        return {"ok": True, "results": results}
+
     def undo(self, card_id):
         card = self.db.card(card_id)
         handled = (card or {}).get("handled") or {}
@@ -1492,7 +1519,7 @@ class Orchestrator:
                 if session:
                     session["shipyardTurns"] = self.db.shipyard_turns(pin["session_id"])
                     session["how"] = pin.get("how")
-            cards = [self.card_view(c) for c in self.db.cards(key)]
+            cards = [{**self.card_view(c), "batch": batch_approvable(c, snap)} for c in self.db.cards(key)]
             open_cards = [c for c in cards if c["status"] == "open"]
             # New sessions show in the sidebar where you started them, not as a chip.
             next_cards = [c for c in cards if c["status"] == "open" and c.get("pass") != "new_session"]
