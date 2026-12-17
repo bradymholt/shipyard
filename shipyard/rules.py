@@ -272,7 +272,7 @@ def next_steps(snap, rules, cards=(), now=None):
     if waiting:
         out.append(waiting)
     if snap.get("draft") and rules.get("mark_ready"):
-        out.append({"kind": "mark_ready", "label": "Mark ready", "tone": "gold", "optional": True,
+        out.append({"kind": "mark_ready", "label": "Mark ready", "tone": "muted", "optional": True,
                     "title": "Draft: mark it ready for review when it's done"})
     if _mergeable(snap, rules):
         out.append(dict(MERGE_STEP))
