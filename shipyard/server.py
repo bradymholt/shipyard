@@ -64,7 +64,7 @@ class Handler(http.server.SimpleHTTPRequestHandler):
     API_ACTIONS = {"/api/snooze", "/api/pin", "/api/unpin", "/api/run-pass", "/api/agent-session",
                          "/api/card-action", "/api/dismiss", "/api/dismiss-approval", "/api/undo", "/api/cancel-wait",
                          "/api/pr-action", "/api/auto-approve",
-                         "/api/check-now", "/api/rescan-worktrees", "/api/settings",
+                         "/api/check-now", "/api/watching", "/api/rescan-worktrees", "/api/settings",
                          "/api/current-view", "/api/automation",
                          "/api/welcome"}
 
@@ -294,6 +294,7 @@ class Handler(http.server.SimpleHTTPRequestHandler):
             "undo": lambda c: c.undo(card_id()),
             "cancel-wait": lambda c: c.cancel_wait(card_id()),
             "check-now": lambda c: c.check_now(bool(body.get("merged"))),
+            "watching": lambda c: c.watching(),
             "rescan-worktrees": lambda c: c.rescan_worktrees(),
             "settings": lambda c: c.save_setting(body.get("path"), body.get("value"), bool(body.get("reset")),
                                                  body["expect"] if "expect" in body else MISSING),

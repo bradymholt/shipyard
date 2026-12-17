@@ -223,6 +223,18 @@ class SharedCosts(OrchestratorCase):
             self.poll()
             self.assertEqual(search.call_count, 4)
 
+    def test_polls_often_while_the_page_shows_or_your_checks_run(self):
+        self.gh.put(pr_node(), "author:@me")
+        self.poll()
+        self.assertEqual(self.comp.poll_delay(), 60)
+        self.comp.watching()
+        self.assertEqual(self.comp.poll_delay(), 15)
+        self.comp.watched_at -= 60
+        self.assertEqual(self.comp.poll_delay(), 60)
+        self.gh.put(pr_node(head="bbb", running=2), "author:@me")
+        self.poll()
+        self.assertEqual(self.comp.poll_delay(), 15)
+
     def test_a_comment_after_the_merge_brings_back_a_reply_step_without_reacting(self):
         from shipyard.poll import page_pr
         self.poll()

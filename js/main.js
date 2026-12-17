@@ -1,6 +1,6 @@
 // Entry point: starts the page.
 import { state } from "./base.js";
-import { connectServerEvents, moveLocalViews, refreshOnFocus } from "./server.js";
+import { connectServerEvents, moveLocalViews, noteWatching, refreshOnFocus } from "./server.js";
 import { updateGitHubStatus } from "./data.js";
 import { render } from "./board.js";
 import { renderRepoSelect, renderViewsList, route } from "./settings.js";
@@ -21,6 +21,7 @@ route();
 
 
 setInterval(updateGitHubStatus, 10 * 1000);
+setInterval(noteWatching, 20 * 1000);
 
 document.addEventListener("visibilitychange", refreshOnFocus);
 // Switching back from another app focuses the window without changing the tab's visibility.
