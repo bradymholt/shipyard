@@ -3,7 +3,7 @@ import { $, listBody, LS, narrowViewport, saveStoredSet, state, storedSet } from
 import { AGENT_ICONS, agoSpan, busy, DEFAULT_AGENT_ICON, EMPTY_ICON, esc, fmtCode, ICONS, labelColors, LANE_CHEVRON, LAUNCH_ICON, showError, timeAgo } from "./html.js";
 import { apiCall, apiJson, apiPost, getCurrentRepo, serverStatusHtml, worktreeFor } from "./server.js";
 import { applyServerPrs, fetchMergedPage, githubProblem, MERGED_INITIAL, MERGED_MAX_PAGES_PER_CLICK, MERGED_SEARCHES, MERGED_STEP, mergeMergedLists, ownerType, prKey, viewTargets } from "./data.js";
-import { agentName, awaitingReview, stackParents, ciOk, findPr, markReviewed, isClosed, rollupState, serverPr, hasNewCommitsSinceReview, hasUnreadComment, changedFor, isReviewedMerge, isSnoozed, isUnseen, laneOf, markSeen, matchesFilter, needsYou, nextChip, reviewedMergedItems, reviewItem, reviewLaneOf, reviewRequestedForViewer, sortComparator } from "./prs.js";
+import { agentName, awaitingReview, stackParents, ciOk, findPr, markReviewed, serverSteps, isClosed, rollupState, serverPr, hasNewCommitsSinceReview, hasUnreadComment, changedFor, isReviewedMerge, isSnoozed, isUnseen, laneOf, markSeen, matchesFilter, needsYou, nextChip, reviewedMergedItems, reviewItem, reviewLaneOf, reviewRequestedForViewer, sortComparator } from "./prs.js";
 import { insightsHtml, stackedPanels } from "./insights.js";
 import { maybeShowWelcome } from "./welcome.js";
 import { closeSidebar, openSidebar, PASS_LABELS, renderSidebar, sessionTarget, sidebarKey } from "./sidebar.js";
@@ -421,42 +421,75 @@ function prCard(pr, parent, showAutoMerge = false, reviewMode = false) {
 }
 
 const batchCard = (pr) => (serverPr(pr)?.cards || []).find((c) => c.batch);
+const workflowStep = (pr) => serverSteps(pr).find((s) => s.kind === "approve_workflows");
 
-const batchSkipped = new Set();  // PR keys unchecked in the Ready to approve group
-let batchPrs = [];
+const batchSkipped = new Set();  // PR keys unchecked in a batch group
+let batchGroups = [];
 
-function batchGroupHtml(prs) {
-  const picked = prs.filter((pr) => !batchSkipped.has(prKey(pr))).length;
-  const rows = prs.map((pr) => {
+// Each fork author gets a group of their own: approving their workflows runs their code.
+function laneBatchGroups(prs) {
+  const groups = [];
+  const approvable = prs.filter(batchCard);
+  if (approvable.length > 1) groups.push({ kind: "approve", prs: approvable });
+  const byAuthor = new Map();
+  for (const pr of prs) {
+    if (!workflowStep(pr) || approvable.includes(pr)) continue;
+    const who = `${pr.repository?.nameWithOwner}\n${pr.author?.login || "ghost"}`;
+    byAuthor.set(who, [...(byAuthor.get(who) || []), pr]);
+  }
+  for (const group of byAuthor.values()) if (group.length > 1) groups.push({ kind: "workflows", prs: group });
+  return groups;
+}
+
+function batchRowNote(kind, pr) {
+  if (kind === "approve") return batchCard(pr)?.proposals?.[0]?.reason || "";
+  return [...new Set((workflowStep(pr)?.runs || []).map((r) => r.name).filter(Boolean))].join(", ");
+}
+
+function batchGroupHtml(group, index) {
+  const picked = group.prs.filter((pr) => !batchSkipped.has(prKey(pr))).length;
+  const rows = group.prs.map((pr) => {
     const key = prKey(pr);
-    const reason = batchCard(pr)?.proposals?.[0]?.reason || "";
+    const note = batchRowNote(group.kind, pr);
     return `
       <div class="${cardClasses(pr, "batch-row")}" data-key="${esc(key)}" tabindex="0">
         <input type="checkbox" class="batch-pick" data-batch-key="${esc(key)}" aria-label="Include #${pr.number}"${batchSkipped.has(key) ? "" : " checked"}>
         <div class="batch-body">
           <div class="card-title"><a href="${esc(pr.url)}" target="_blank" rel="noopener">${fmtCode(pr.title)}</a></div>
-          <div class="card-meta">${repoPrefix(pr)}<span class="pr-num">#${pr.number}</span> by ${esc(pr.author?.login || "ghost")}${reason ? ` · ${fmtCode(reason)}` : ""}</div>
+          <div class="card-meta">${repoPrefix(pr)}<span class="pr-num">#${pr.number}</span> by ${esc(pr.author?.login || "ghost")}${note ? ` · ${fmtCode(note)}` : ""}</div>
         </div>
       </div>`;
   }).join("");
+  const author = esc(group.prs[0].author?.login || "ghost");
+  const [title, note, button, after] = group.kind === "approve"
+    ? ["Ready to approve", `<span class="batch-note" title="Pre-reviewed as approve with high confidence and no comments, checks passing, and unchanged since">High confidence · no comments · checks passing</span>`,
+      `Approve ${picked}`, "No review text is posted"]
+    : ["Approve workflows", `<span class="batch-note">${author}'s fork PRs</span>`,
+      `Approve workflows for ${picked}`, `Runs ${author}'s code in CI`];
   return `
     <div class="batch-group">
-      <div class="batch-head"><span class="batch-title">Ready to approve</span><span class="batch-note" title="Opened by a bot, pre-reviewed as approve with high confidence and no comments, checks passing, and unchanged since">Bot PRs · high confidence · checks passing</span></div>
+      <div class="batch-head"><span class="batch-title">${title}</span>${note}</div>
       ${rows}
-      <div class="batch-actions"><button type="button" class="batch-approve"${picked ? "" : " disabled"}>Approve ${picked}</button><span class="batch-note">No review text is posted</span></div>
+      <div class="batch-actions"><button type="button" class="batch-run" data-batch-group="${index}"${picked ? "" : " disabled"}>${button}</button><span class="batch-note">${after}</span></div>
     </div>`;
 }
 
-async function batchApprove(prs) {
-  const picked = prs.filter((pr) => !batchSkipped.has(prKey(pr)));
-  const cards = new Map(picked.map((pr) => [batchCard(pr).id, prKey(pr)]));
+async function runBatch(group) {
+  const picked = group.prs.filter((pr) => !batchSkipped.has(prKey(pr)));
+  const keys = picked.map(prKey);
+  const cards = new Map(group.kind === "approve" ? picked.map((pr) => [batchCard(pr).id, prKey(pr)]) : []);
+  const runs = new Map(group.kind === "workflows" ? picked.map((pr) => [prKey(pr), workflowStep(pr).runs.map((r) => r.id)]) : []);
   const edit = () => {
-    for (const key of cards.values()) {
+    for (const key of keys) {
       const pr = findPr(key);
       const cp = pr && serverPr(pr);
       if (!cp) continue;
-      cp.cards = (cp.cards || []).filter((c) => !cards.has(c.id));
-      markReviewed(pr, "APPROVED");
+      if (group.kind === "approve") {
+        cp.cards = (cp.cards || []).filter((c) => !cards.has(c.id));
+        markReviewed(pr, "APPROVED");
+      } else {
+        cp.steps = (cp.steps || []).filter((s) => s.kind !== "approve_workflows");
+      }
     }
   };
   edit();
@@ -464,16 +497,22 @@ async function batchApprove(prs) {
   render();
   let failed = [];
   try {
-    const { results } = await apiCall("api/batch-approve", { cards: [...cards.keys()] });
-    failed = Object.entries(results).filter(([, r]) => !r.ok).map(([id, r]) => `${cards.get(Number(id))}: ${r.error}`);
+    if (group.kind === "approve") {
+      const { results } = await apiCall("api/batch-approve", { cards: [...cards.keys()] });
+      failed = Object.entries(results).filter(([, r]) => !r.ok).map(([id, r]) => `${cards.get(Number(id))}: ${r.error}`);
+    } else {
+      const outcomes = await Promise.allSettled([...runs].map(([key, ids]) =>
+        apiCall(`api/pr-action?key=${encodeURIComponent(key)}&action=approve_workflows`, { payload: { runs: ids } })));
+      failed = outcomes.map((o, i) => o.status === "rejected" ? `${keys[i]}: ${o.reason.message}` : null).filter(Boolean);
+    }
   } catch (err) {
     failed = [err.message];
   }
   state.inFlightEdits.delete(edit);
-  for (const key of cards.values()) batchSkipped.delete(key);
+  for (const key of keys) batchSkipped.delete(key);
   applyServerPrs();
   render();
-  if (failed.length) showError(failed.join("\n"), "Some weren't approved");
+  if (failed.length) showError(failed.join("\n"), group.kind === "approve" ? "Some weren't approved" : "Some workflows weren't approved");
 }
 
 function sizeSortSelect() {
@@ -554,10 +593,9 @@ function renderBoard() {
   const recentMerged = searching ? mergedSearchItems() : mergedItems();
   let html = `<div class="board${reviewBoard ? " two-lane" : ""}">` + defs.map(([name, color], i) => {
     const inLane = laneItems[i];
-    const batch = reviewBoard && i === 0 ? inLane.filter((pr) => !isSnoozed(pr) && batchCard(pr)) : [];
-    if (batch.length < 2) batch.length = 0;
-    if (i === 0) batchPrs = batch;
-    const batched = new Set(batch.map(prKey));
+    const groups = reviewBoard && i === 0 ? laneBatchGroups(inLane.filter((pr) => !isSnoozed(pr))) : [];
+    if (i === 0) batchGroups = groups;
+    const batched = new Set(groups.flatMap((g) => g.prs.map(prKey)));
     const laneKeys = new Set(inLane.map(prKey));
     const kids = new Map();
     const roots = [];
@@ -590,7 +628,7 @@ function renderBoard() {
       for (const pr of inLane) if (keep(pr) && !seen.has(prKey(pr))) out += renderCardTree(pr, 0);
       return out;
     };
-    let laneHtml = batch.length ? batchGroupHtml(batch) : "";
+    let laneHtml = groups.map(batchGroupHtml).join("");
     laneHtml += renderGroup((p) => !p.isDraft && !isSnoozed(p) && !batched.has(prKey(p)));
     const draftHtml = renderGroup((p) => p.isDraft && !isSnoozed(p));
     if (draftHtml) laneHtml += '<div class="drafts-divider"></div>' + draftHtml;
@@ -671,7 +709,8 @@ listBody.addEventListener("click", async (e) => {
     render();
     return;
   }
-  if (e.target.closest("button.batch-approve")) { batchApprove(batchPrs); return; }
+  const batchBtn = e.target.closest("button.batch-run");
+  if (batchBtn) { runBatch(batchGroups[batchBtn.dataset.batchGroup]); return; }
   // A click anywhere on a card that isn't a link or control opens its sidebar.
   const card = e.target.closest(".card[data-key]");
   if (card && !e.target.closest("a, button, input, select, textarea")) {

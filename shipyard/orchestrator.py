@@ -57,12 +57,12 @@ PASS_ACTIVITY = {
 
 
 def batch_approvable(card, snap):
-    """A pre-review that says approve, with nothing to read, on a bot's PR that hasn't moved since."""
+    """A pre-review that says approve, with nothing to read, on a PR that hasn't moved since."""
     proposals = card.get("proposals") or []
     return bool(
         snap and card.get("status") == "open" and card.get("kind") == "pass" and card.get("pass") == "pre_review"
         and len(proposals) == 1 and proposals[0].get("action") == "approve" and proposals[0].get("confidence") == "high"
-        and snap.get("author_bot") and not snap.get("mine") and snap.get("state") == "OPEN"
+        and not snap.get("mine") and snap.get("state") == "OPEN"
         and not snap.get("draft") and not snap.get("dropped")
         and snap.get("ci") == "SUCCESS" and card.get("head") and card.get("head") == snap.get("head"))
 

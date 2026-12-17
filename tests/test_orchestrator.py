@@ -432,14 +432,14 @@ class AfterAction(OrchestratorCase):
         self.assertTrue(self.comp.db.pr("o/r#1")["pending"]["auto_merge"])
         self.assertEqual(self.comp.db.pr("o/r#1")["my_review"]["state"], "APPROVED")
 
-    def held_bot_pr(self, **kw):
+    def held_their_pr(self, **kw):
         node = pr_node(author="bot", **kw)
         node["author"]["__typename"] = "Bot"
         node["viewerCanEnableAutoMerge"] = False
         return node
 
     def test_merge_once_green_holds_the_merge_until_the_checks_pass(self):
-        self.gh.put(self.held_bot_pr(ci="FAILURE", contexts=[check_run("test", "FAILURE")], requested=[VIEWER]),
+        self.gh.put(self.held_their_pr(ci="FAILURE", contexts=[check_run("test", "FAILURE")], requested=[VIEWER]),
                     "review-requested:@me")
         self.poll()
         out = self.comp.do_action("o/r#1", "approve", {"merge": True})
@@ -450,7 +450,7 @@ class AfterAction(OrchestratorCase):
         self.assertFalse(any(c[0] == "graphql" for c in self.gh.calls))
         # a bot's rebase moves the head; the hold follows it and merges once it is green
         approved = {"databaseId": 7, "state": "APPROVED", "submittedAt": "2026-10-20T11:00:00Z", "commit": {"oid": "aaa"}}
-        self.gh.put(self.held_bot_pr(head="bbb", my_review=approved), "reviewed-by:@me")
+        self.gh.put(self.held_their_pr(head="bbb", my_review=approved), "reviewed-by:@me")
         self.poll()
         self.assertFalse(any(c[0] == "graphql" for c in self.gh.calls))  # green has to last a second poll
         self.poll()
@@ -471,12 +471,12 @@ class AfterAction(OrchestratorCase):
         self.assertEqual([s["kind"] for s in self.poll()["o/r#1"]["steps"]], ["merge_held"])
 
     def test_a_held_merge_stops_when_the_pr_changes(self):
-        self.gh.put(self.held_bot_pr(ci="FAILURE", contexts=[check_run("test", "FAILURE")], requested=[VIEWER]),
+        self.gh.put(self.held_their_pr(ci="FAILURE", contexts=[check_run("test", "FAILURE")], requested=[VIEWER]),
                     "review-requested:@me")
         self.poll()
         self.comp.do_action("o/r#1", "approve", {"merge": True})
         approved = {"databaseId": 7, "state": "APPROVED", "submittedAt": "2026-10-20T11:00:00Z", "commit": {"oid": "aaa"}}
-        self.gh.put(self.held_bot_pr(head="bbb", my_review=approved, title="Bump x to 3"), "reviewed-by:@me")
+        self.gh.put(self.held_their_pr(head="bbb", my_review=approved, title="Bump x to 3"), "reviewed-by:@me")
         self.poll()
         self.assertFalse(any(c[0] == "graphql" for c in self.gh.calls))
         self.assertEqual(self.comp.db.activity("o/r#1")[-1]["text"],
@@ -1103,9 +1103,8 @@ class Proposals(OrchestratorCase):
 
 
 class BatchApprove(OrchestratorCase):
-    def bot_pr(self, number, confidence="high"):
-        node = pr_node(number=number, author="dependabot", head=f"h{number}", requested=[VIEWER])
-        node["author"]["__typename"] = "Bot"
+    def their_pr(self, number, confidence="high"):
+        node = pr_node(number=number, author="alice", head=f"h{number}", requested=[VIEWER])
         self.gh.put(node, "review-requested:@me")
         self.poll()
         return node, self.comp.db.add_card(f"o/r#{number}", {
@@ -1113,9 +1112,9 @@ class BatchApprove(OrchestratorCase):
             "proposals": [{"action": "approve", "confidence": confidence, "reason": "bump",
                            "payload": {"body": "Looks fine."}}]})
 
-    def test_approves_only_clean_high_confidence_bot_prs_with_no_text(self):
-        _, sure = self.bot_pr(1)
-        _, unsure = self.bot_pr(2, confidence="medium")
+    def test_approves_only_clean_high_confidence_prs_with_no_text(self):
+        _, sure = self.their_pr(1)
+        _, unsure = self.their_pr(2, confidence="medium")
         prs = self.comp.page_state()["prs"]
         flag = lambda key, cid: next(c for c in prs[key]["cards"] if c["id"] == cid)["batch"]  # noqa: E731
         self.assertEqual((flag("o/r#1", sure), flag("o/r#2", unsure)), (True, False))
@@ -1125,7 +1124,7 @@ class BatchApprove(OrchestratorCase):
         self.assertEqual(reviews, [("POST", "/repos/o/r/pulls/1/reviews", {"commit_id": "h1", "event": "APPROVE"})])
 
     def test_refuses_a_pr_whose_head_moved_since_the_pre_review(self):
-        node, card = self.bot_pr(1)
+        node, card = self.their_pr(1)
         node["headRefOid"] = "h9"
         node["commits"]["nodes"][0]["commit"]["oid"] = "h9"
         self.gh.put(node, "review-requested:@me")
