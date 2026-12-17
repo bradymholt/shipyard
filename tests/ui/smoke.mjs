@@ -419,6 +419,17 @@ try {
   check((await page.locator(".lane-header").first().textContent()).startsWith("To review"), "the Reviews lane that waits on you isn't called Waiting");
   await page.waitForSelector('.card[data-key="o/r#201"] .next-row');
   check((await chipText(page, 201))?.trim() === "Review", "review request → Review");
+  await page.waitForSelector(".batch-group .batch-row", { timeout: 10000 }).catch(() => {});
+  const batch = page.locator(".batch-group");
+  check(await batch.locator(".batch-row").count() === 2 && await batch.locator('.batch-row[data-key="o/r#201"]').count() === 0,
+    "bot PRs pre-reviewed as a clean high-confidence approve gather in Ready to approve, and nothing else does");
+  await batch.locator('input[data-batch-key="o/r#209"]').click();
+  check(await page.locator("button.batch-approve").textContent() === "Approve 1", "unchecking a row leaves it out of the batch");
+  const batched = page.waitForRequest((r) => r.url().includes("api/batch-approve"));
+  await page.locator("button.batch-approve").click();
+  check(JSON.parse((await batched).postData()).cards.length === 1, "Approve sends only the checked PRs");
+  check(await page.locator(".lane").nth(1).locator('.card[data-key="o/r#208"]').count() === 1
+    && await page.locator(".batch-group").count() === 0, "an approved PR moves to Review submitted at once, and a group of one goes back to a card");
   check((await page.locator('.card[data-key="o/r#201"] .card-meta').textContent()).endsWith("+10 −2") && mineSizes === 0,
     "a review card shows its line counts; your own cards don't");
   check((await chipText(page, 202))?.includes("Re-review · 2 of 3 addressed"), "re-request → Re-review · 2 of 3 addressed");

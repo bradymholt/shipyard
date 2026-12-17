@@ -3,7 +3,7 @@ import { $, listBody, LS, narrowViewport, saveStoredSet, state, storedSet } from
 import { AGENT_ICONS, agoSpan, busy, DEFAULT_AGENT_ICON, EMPTY_ICON, esc, fmtCode, ICONS, labelColors, LANE_CHEVRON, LAUNCH_ICON, showError, timeAgo } from "./html.js";
 import { apiCall, apiJson, apiPost, getCurrentRepo, serverStatusHtml, worktreeFor } from "./server.js";
 import { applyServerPrs, fetchMergedPage, githubProblem, MERGED_INITIAL, MERGED_MAX_PAGES_PER_CLICK, MERGED_SEARCHES, MERGED_STEP, mergeMergedLists, ownerType, prKey, viewTargets } from "./data.js";
-import { agentName, awaitingReview, stackParents, ciOk, findPr, isClosed, rollupState, serverPr, hasNewCommitsSinceReview, hasUnreadComment, changedFor, isReviewedMerge, isSnoozed, isUnseen, laneOf, markSeen, matchesFilter, needsYou, nextChip, reviewedMergedItems, reviewItem, reviewLaneOf, reviewRequestedForViewer, sortComparator } from "./prs.js";
+import { agentName, awaitingReview, stackParents, ciOk, findPr, markReviewed, isClosed, rollupState, serverPr, hasNewCommitsSinceReview, hasUnreadComment, changedFor, isReviewedMerge, isSnoozed, isUnseen, laneOf, markSeen, matchesFilter, needsYou, nextChip, reviewedMergedItems, reviewItem, reviewLaneOf, reviewRequestedForViewer, sortComparator } from "./prs.js";
 import { insightsHtml, stackedPanels } from "./insights.js";
 import { maybeShowWelcome } from "./welcome.js";
 import { closeSidebar, openSidebar, PASS_LABELS, renderSidebar, sessionTarget, sidebarKey } from "./sidebar.js";
@@ -420,6 +420,62 @@ function prCard(pr, parent, showAutoMerge = false, reviewMode = false) {
     </div>`;
 }
 
+const batchCard = (pr) => (serverPr(pr)?.cards || []).find((c) => c.batch);
+
+const batchSkipped = new Set();  // PR keys unchecked in the Ready to approve group
+let batchPrs = [];
+
+function batchGroupHtml(prs) {
+  const picked = prs.filter((pr) => !batchSkipped.has(prKey(pr))).length;
+  const rows = prs.map((pr) => {
+    const key = prKey(pr);
+    const reason = batchCard(pr)?.proposals?.[0]?.reason || "";
+    return `
+      <div class="${cardClasses(pr, "batch-row")}" data-key="${esc(key)}" tabindex="0">
+        <input type="checkbox" class="batch-pick" data-batch-key="${esc(key)}" aria-label="Include #${pr.number}"${batchSkipped.has(key) ? "" : " checked"}>
+        <div class="batch-body">
+          <div class="card-title"><a href="${esc(pr.url)}" target="_blank" rel="noopener">${fmtCode(pr.title)}</a></div>
+          <div class="card-meta">${repoPrefix(pr)}<span class="pr-num">#${pr.number}</span> by ${esc(pr.author?.login || "ghost")}${reason ? ` · ${fmtCode(reason)}` : ""}</div>
+        </div>
+      </div>`;
+  }).join("");
+  return `
+    <div class="batch-group">
+      <div class="batch-head"><span class="batch-title">Ready to approve</span><span class="batch-note" title="Opened by a bot, pre-reviewed as approve with high confidence and no comments, checks passing, and unchanged since">Bot PRs · high confidence · checks passing</span></div>
+      ${rows}
+      <div class="batch-actions"><button type="button" class="batch-approve"${picked ? "" : " disabled"}>Approve ${picked}</button><span class="batch-note">No review text is posted</span></div>
+    </div>`;
+}
+
+async function batchApprove(prs) {
+  const picked = prs.filter((pr) => !batchSkipped.has(prKey(pr)));
+  const cards = new Map(picked.map((pr) => [batchCard(pr).id, prKey(pr)]));
+  const edit = () => {
+    for (const key of cards.values()) {
+      const pr = findPr(key);
+      const cp = pr && serverPr(pr);
+      if (!cp) continue;
+      cp.cards = (cp.cards || []).filter((c) => !cards.has(c.id));
+      markReviewed(pr, "APPROVED");
+    }
+  };
+  edit();
+  state.inFlightEdits.add(edit);
+  render();
+  let failed = [];
+  try {
+    const { results } = await apiCall("api/batch-approve", { cards: [...cards.keys()] });
+    failed = Object.entries(results).filter(([, r]) => !r.ok).map(([id, r]) => `${cards.get(Number(id))}: ${r.error}`);
+  } catch (err) {
+    failed = [err.message];
+  }
+  state.inFlightEdits.delete(edit);
+  for (const key of cards.values()) batchSkipped.delete(key);
+  applyServerPrs();
+  render();
+  if (failed.length) showError(failed.join("\n"), "Some weren't approved");
+}
+
 function sizeSortSelect() {
   const sel = $("#sort-select");
   const opt = sel.options[sel.selectedIndex];
@@ -498,6 +554,10 @@ function renderBoard() {
   const recentMerged = searching ? mergedSearchItems() : mergedItems();
   let html = `<div class="board${reviewBoard ? " two-lane" : ""}">` + defs.map(([name, color], i) => {
     const inLane = laneItems[i];
+    const batch = reviewBoard && i === 0 ? inLane.filter((pr) => !isSnoozed(pr) && batchCard(pr)) : [];
+    if (batch.length < 2) batch.length = 0;
+    if (i === 0) batchPrs = batch;
+    const batched = new Set(batch.map(prKey));
     const laneKeys = new Set(inLane.map(prKey));
     const kids = new Map();
     const roots = [];
@@ -530,7 +590,8 @@ function renderBoard() {
       for (const pr of inLane) if (keep(pr) && !seen.has(prKey(pr))) out += renderCardTree(pr, 0);
       return out;
     };
-    let laneHtml = renderGroup((p) => !p.isDraft && !isSnoozed(p));
+    let laneHtml = batch.length ? batchGroupHtml(batch) : "";
+    laneHtml += renderGroup((p) => !p.isDraft && !isSnoozed(p) && !batched.has(prKey(p)));
     const draftHtml = renderGroup((p) => p.isDraft && !isSnoozed(p));
     if (draftHtml) laneHtml += '<div class="drafts-divider"></div>' + draftHtml;
     const laneKey = `${reviewBoard ? "review" : "mine"}:${name}`;
@@ -604,6 +665,13 @@ const togglesInFlight = new Set();
 listBody.addEventListener("click", async (e) => {
   const chip = e.target.closest("button.next-row");
   if (chip) { openSidebar(chip.dataset.open); return; }
+  const pick = e.target.closest("input.batch-pick");
+  if (pick) {
+    if (!batchSkipped.delete(pick.dataset.batchKey)) batchSkipped.add(pick.dataset.batchKey);
+    render();
+    return;
+  }
+  if (e.target.closest("button.batch-approve")) { batchApprove(batchPrs); return; }
   // A click anywhere on a card that isn't a link or control opens its sidebar.
   const card = e.target.closest(".card[data-key]");
   if (card && !e.target.closest("a, button, input, select, textarea")) {
