@@ -161,7 +161,7 @@ class Orchestrator:
         self.poller = Poller(self.github)
         self.poll_seconds = poll_seconds
         self.watched_at = None
-        self.my_checks_running = False
+        self.checks_running = False
         # The last poll's lists and time, so the board shows right away after a restart.
         memory = self.db.poll_memory() or {}
         self.poller.restore(memory)
@@ -221,7 +221,7 @@ class Orchestrator:
 
     def poll_delay(self):
         watched = self.watched_at is not None and time.monotonic() - self.watched_at < WATCHED_SECONDS
-        return min(self.poll_seconds, FAST_POLL_SECONDS) if watched or self.my_checks_running else self.poll_seconds
+        return min(self.poll_seconds, FAST_POLL_SECONDS) if watched or self.checks_running else self.poll_seconds
 
     def wait_for_next_poll(self):
         started = time.monotonic()
@@ -398,8 +398,9 @@ class Orchestrator:
         self.refresh_stacks()
         self.refresh_base_failures()
         self.refresh_approvals()
-        self.my_checks_running = any(s.get("mine") and s.get("state") == "OPEN" and not s.get("dropped")
-                                     and s.get("checks_running") for s in self.db.prs())
+        self.checks_running = any(s.get("state") == "OPEN" and not s.get("dropped") and s.get("checks_running")
+                                  and (s.get("mine") or s.get("requested_me") or s.get("my_review"))
+                                  for s in self.db.prs())
         self.status = {"github": "ok", "lastPoll": now_iso()}
         self.db.set_poll_memory({**self.poller.memory(), "viewer": viewer, "lastPoll": self.status["lastPoll"]})
         self.publish()  # open PRs first; merged history goes out as its own event
