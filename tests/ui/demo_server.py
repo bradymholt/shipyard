@@ -258,6 +258,13 @@ def main():
                        title=title, updated=ago(hours=13))
         bump["author"]["__typename"] = "Bot"
         gh.put(bump, "review-requested:@me")
+    for n, title, reviewed in ((212, "Bump packaging from 26.3 to 26.4", "h212"), (213, "Bump distlib from 0.4.4 to 0.4.5", "h213"),
+                               (214, "Bump virtualenv from 21.15.5 to 21.17.2", "old")):
+        bump = pr_node(n, author="dependabot", head=f"h{n}", branch=f"dependabot/{n}", title=title, decision="APPROVED",
+                       updated=ago(hours=3), my_review={"databaseId": n, "state": "APPROVED", "submittedAt": ago(hours=4),
+                                                         "commit": {"oid": reviewed}, "onBehalfOf": {"nodes": []}})
+        bump["author"]["__typename"] = "Bot"
+        gh.put(bump, "reviewed-by:@me")
     gh.put(pr_node(207, author="gus", head="h207", repo="me/tools", branch="gus/arabic-comma", updated=ago(hours=8)),
            "user:@me -author:@me")
     gh.merged["author:@me"] = [pr_node(99, head="h99", branch="me/old-feature", state="MERGED", merged_at=ago(hours=20)),

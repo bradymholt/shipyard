@@ -463,6 +463,15 @@ try {
   check(await page.locator(".batch-group", { hasText: "hu's fork PRs" }).count() === 0 && (await chipText(page, 210))?.trim() === "Review",
     "Approve workflows for a group clears each PR's step at once");
   await page.keyboard.press("Escape");
+  const merges = page.locator(".batch-group", { hasText: "Ready to merge" });
+  check(await merges.locator(".batch-row").count() === 2 && await page.locator('.batch-row[data-key="o/r#214"]').count() === 0,
+    "approved PRs with Merge next gather in Ready to merge, but not one pushed to since you approved");
+  const merging = page.waitForRequest((r) => r.url().includes("api/batch-merge"));
+  await merges.locator("button.batch-run").click();
+  check(JSON.parse((await merging).postData()).keys.length === 2, "Merge sends the checked PRs in one request");
+  check(await page.locator('.card.merged[data-key="o/r#212"]').count() === 1 && await page.locator('.card:not(.merged)[data-key="o/r#213"]').count() === 0,
+    "merged PRs move to Recently merged at once");
+  await page.keyboard.press("Escape");
   await page.locator('.card[data-key="o/r#201"] .next-row').click();
   await page.waitForSelector('#sidebar [data-pr-action="submit_draft_review"]');
   check(await sb.locator('a.btn-link:has-text("Finish review on GitHub")').count() === 0, "a draft Shipyard can show is finished here, with no GitHub button");
