@@ -379,13 +379,33 @@ def delete_draft_comment(gh, snap, payload, ctx):
 REVIEW_EVENTS = {"COMMENT": "commented", "APPROVE": "approved", "REQUEST_CHANGES": "requested changes"}
 
 
+def _redraft_at_head(gh, snap, review_id, event, body):
+    """GitHub won't submit a pending review made on an older commit than the PR's head,
+    so post its comments again as a new review on the head and drop the old one."""
+    review = gh.graphql("query($id: ID!) { node(id: $id) { ... on PullRequestReview {"
+                        " pullRequest { headRefOid } comments(first: 100) { nodes { body path line } } } } }",
+                        {"id": review_id})["node"]
+    comments = review["comments"]["nodes"]
+    gone = "\n".join(f"- `{c['path']}` {c['body']}" for c in comments if not c.get("line"))
+    gh.graphql("mutation($id: ID!) { deletePullRequestReview(input: {pullRequestReviewId: $id}) { clientMutationId } }",
+               {"id": review_id})
+    _review(gh, {**snap, "head": review["pullRequest"]["headRefOid"]}, event,
+            f"{body}\n\n{gone}".strip(), [c for c in comments if c.get("line")])
+
+
 def submit_draft_review(gh, snap, payload, ctx):
     event = payload.get("event") or "COMMENT"
     if event not in REVIEW_EVENTS or not payload.get("review_id"):
         raise ActionError("Which review, and which verdict?")
-    gh.graphql("mutation($id: ID!, $event: PullRequestReviewEvent!, $body: String) { submitPullRequestReview("
-               "input: {pullRequestReviewId: $id, event: $event, body: $body}) { clientMutationId } }",
-               {"id": payload["review_id"], "event": event, "body": (payload.get("body") or "").strip()})
+    body = (payload.get("body") or "").strip()
+    try:
+        gh.graphql("mutation($id: ID!, $event: PullRequestReviewEvent!, $body: String) { submitPullRequestReview("
+                   "input: {pullRequestReviewId: $id, event: $event, body: $body}) { clientMutationId } }",
+                   {"id": payload["review_id"], "event": event, "body": body})
+    except GitHubError as e:
+        if "updated since" not in str(e):
+            raise
+        _redraft_at_head(gh, snap, payload["review_id"], event, body)
     done = f"submitted your review: {REVIEW_EVENTS[event]}"
     return _then_merge(gh, snap, payload, ctx, done) if event == "APPROVE" else done
 

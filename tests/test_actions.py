@@ -111,6 +111,21 @@ class Actions(unittest.TestCase):
         with self.assertRaises(actions.ActionError):
             actions.run(gh, "submit_draft_review", snap(), {"review_id": "R1", "event": "MERGE"})
 
+    def test_stale_draft_review_is_redrafted_at_head(self):
+        stale = GitHubError("Could not approve for pull request review. This pull request has been updated since you started reviewing.")
+        gh = RecordingGitHub(graphql_errors=[stale])
+        review = {"node": {"pullRequest": {"headRefOid": "new"}, "comments": {"nodes": [
+            {"path": "a.py", "line": 4, "body": "Nice."}, {"path": "b.py", "line": None, "body": "Gone."}]}}}
+        graphql = gh.graphql
+        gh.graphql = lambda q, v: graphql(q, v) or (review if q.startswith("query") else None)
+        result = actions.run(gh, "submit_draft_review", snap(), {"review_id": "R1", "event": "APPROVE", "body": "LGTM"})
+        self.assertEqual(result, "submitted your review: approved")
+        self.assertIn("deletePullRequestReview", gh.calls[2][1])
+        method, path, body = gh.calls[3]
+        self.assertEqual((method, path, body["commit_id"], body["event"]), ("POST", "/repos/o/r/pulls/1/reviews", "new", "APPROVE"))
+        self.assertEqual(body["comments"], [{"path": "a.py", "line": 4, "side": "RIGHT", "body": "Nice."}])
+        self.assertEqual(body["body"], "LGTM\n\n- `b.py` Gone.")
+
     def test_rerequest_splits_users_and_teams(self):
         gh = RecordingGitHub()
         actions.run(gh, "rerequest_review", snap(), {"reviewers": ["jm", "team:web"]})
