@@ -229,8 +229,9 @@ def main():
     fork["isCrossRepository"] = True
     gh.put(fork, "review-requested:@me")
     gh.awaiting_runs = [{"id": 4206, "name": "CI", "event": "pull_request"}]
-    for n, title in ((210, "Translate the weekday names to Portuguese"), (211, "Read a range of one value as that value")):
-        first = pr_node(n, author="hu", head=f"h{n}", branch=f"hu/{n}", requested=["me"], ci=None, title=title,
+    for n, author, title in ((210, "hu", "Translate the weekday names to Portuguese"),
+                             (211, "ivy", "Read a range of one value as that value")):
+        first = pr_node(n, author=author, head=f"h{n}", branch=f"{author}/{n}", requested=["me"], ci=None, title=title,
                         updated=ago(hours=8))
         first["isCrossRepository"] = True
         gh.put(first, "review-requested:@me")
