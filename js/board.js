@@ -422,14 +422,12 @@ function prCard(pr, parent, showAutoMerge = false, reviewMode = false) {
 
 const batchCard = (pr) => (serverPr(pr)?.cards || []).find((c) => c.batch);
 const workflowStep = (pr) => serverSteps(pr).find((s) => s.kind === "approve_workflows");
-const authorOf = (group) => esc(group.prs[0].author?.login || "ghost");
 
 // Next steps that are safe to take on several PRs at once: no input, nothing posted
 // you haven't read. A PR joins the first kind it fits; a group needs two.
 const BATCHES = {
   approve: {
     fits: batchCard,
-    group: () => "",
     title: "Ready to approve",
     note: () => `<span class="batch-note" title="Pre-reviewed as approve with high confidence and no comments, checks passing, and unchanged since">High confidence · no comments · checks passing</span>`,
     button: (n) => `Approve ${n}`,
@@ -446,14 +444,12 @@ const BATCHES = {
     },
     failed: "Some weren't approved",
   },
-  // Each fork author gets a group of their own: approving their workflows runs their code.
   workflows: {
     fits: workflowStep,
-    group: (pr) => `${pr.repository?.nameWithOwner}\n${pr.author?.login || "ghost"}`,
     title: "Approve workflows",
-    note: (group) => `<span class="batch-note">${authorOf(group)}'s fork PRs</span>`,
+    note: () => `<span class="batch-note" title="GitHub waits for a maintainer before running a fork's workflows">Fork PRs waiting on you to run CI</span>`,
     button: (n) => `Approve workflows for ${n}`,
-    after: (group) => `Runs ${authorOf(group)}'s code in CI`,
+    after: () => "Runs each author's code in CI",
     rowNote: (pr) => [...new Set((workflowStep(pr)?.runs || []).map((r) => r.name).filter(Boolean))].join(", "),
     settle: (pr, cp) => { cp.steps = (cp.steps || []).filter((s) => s.kind !== "approve_workflows"); },
     run: async (prs) => {
@@ -465,7 +461,6 @@ const BATCHES = {
   },
   merge: {
     fits: (pr) => serverPr(pr)?.batchMerge,
-    group: () => "",
     title: "Ready to merge",
     note: () => `<span class="batch-note" title="You approved the current commit, checks passing, and nothing blocks the merge">Approved at the latest commit · checks passing</span>`,
     button: (n) => `Merge ${n}`,
@@ -484,15 +479,14 @@ const batchSkipped = new Set();  // PR keys unchecked in a batch group
 let batchGroups = [];
 
 function laneBatchGroups(prs) {
-  const byKey = new Map();
+  const byKind = new Map();
   for (const pr of prs) {
     const kind = Object.keys(BATCHES).find((k) => BATCHES[k].fits(pr));
     if (!kind) continue;
-    const key = `${kind}\n${BATCHES[kind].group(pr)}`;
-    if (!byKey.has(key)) byKey.set(key, { kind, prs: [] });
-    byKey.get(key).prs.push(pr);
+    if (!byKind.has(kind)) byKind.set(kind, { kind, prs: [] });
+    byKind.get(kind).prs.push(pr);
   }
-  const groups = [...byKey.values()].filter((g) => g.prs.length > 1);
+  const groups = [...byKind.values()].filter((g) => g.prs.length > 1);
   for (const group of groups) group.index = batchGroups.push(group) - 1;
   return groups;
 }
@@ -514,9 +508,9 @@ function batchGroupHtml(group) {
   }).join("");
   return `
     <div class="batch-group">
-      <div class="batch-head"><span class="batch-title">${batch.title}</span>${batch.note(group)}</div>
+      <div class="batch-head"><span class="batch-title">${batch.title}</span>${batch.note()}</div>
       ${rows}
-      <div class="batch-actions"><button type="button" class="batch-run" data-batch-group="${group.index}"${picked ? "" : " disabled"}>${batch.button(picked)}</button><span class="batch-note">${batch.after(group)}</span></div>
+      <div class="batch-actions"><button type="button" class="batch-run" data-batch-group="${group.index}"${picked ? "" : " disabled"}>${batch.button(picked)}</button><span class="batch-note">${batch.after()}</span></div>
     </div>`;
 }
 

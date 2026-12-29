@@ -449,18 +449,17 @@ try {
     "an author's comment you already answered shows no Author replied");
   check(await page.locator('.card[data-key="o/r#204"]').count() === 0, "a comment-only review doesn't add the PR to Reviews");
   check(await page.locator('.card[data-key="o/r#205"]').count() === 1, "a comment-only review that answered your review request keeps the PR on Reviews");
-  check((await chipText(page, 206))?.includes("Approve workflows · 1"), "a fork's workflows waiting for approval → Approve workflows");
-  await page.locator('.card[data-key="o/r#206"] .next-row').click();
+  const forks = page.locator(".batch-group", { hasText: "Approve workflows" });
+  check(await forks.locator(".batch-row").count() === 3, "fork PRs waiting on workflows gather in one group across authors");
+  await forks.locator('.batch-row[data-key="o/r#206"] .card-meta').click();
   await page.locator('#sidebar [data-pr-action="approve_workflows"]').click();
   await page.waitForFunction(() => !document.querySelector('#sidebar [data-pr-action="approve_workflows"]'), null, { timeout: 5000 }).catch(() => {});
-  check(!(await chipText(page, 206))?.includes("Approve workflows"), "Approve workflows approves the runs and the step clears");
-  const forks = page.locator(".batch-group", { hasText: "hu's fork PRs" });
-  check(await forks.locator(".batch-row").count() === 2 && await page.locator('.batch-row[data-key="o/r#206"]').count() === 0,
-    "one author's fork PRs waiting on workflows gather in a group of their own");
+  check((await chipText(page, 206))?.trim() === "Review" && await forks.locator(".batch-row").count() === 2,
+    "Approve workflows approves the runs, and the PR leaves the group");
   const approvedRuns = page.waitForRequest((r) => r.url().includes("action=approve_workflows"));
   await forks.locator("button.batch-run").click();
   await approvedRuns;
-  check(await page.locator(".batch-group", { hasText: "hu's fork PRs" }).count() === 0 && (await chipText(page, 210))?.trim() === "Review",
+  check(await forks.count() === 0 && (await chipText(page, 210))?.trim() === "Review",
     "Approve workflows for a group clears each PR's step at once");
   await page.keyboard.press("Escape");
   const merges = page.locator(".batch-group", { hasText: "Ready to merge" });
