@@ -615,6 +615,27 @@ try {
 
   check(mergedCalls.length === 0, "merged history arrives with the server's pushes, without the page asking");
 
+  console.log("load failures");
+  const failing = await openPage(browser, DEMO_PORT);
+  const fail = (route) => route.fulfill({ status: 500, json: { error: "boom" } });
+  await failing.page.route("**/api/timeline?*", fail);
+  await failing.page.locator('.tab[data-filter="review"]').click();
+  await failing.page.locator('.card[data-key="o/r#205"] .card-meta').click();
+  const retry = failing.page.locator("#sidebar [data-detail-retry]");
+  await retry.waitFor({ timeout: 5000 }).catch(() => {});
+  check((await failing.page.locator("#sidebar .nc-error").textContent().catch(() => "")).includes("boom"), "a failed details read shows its error");
+  await failing.page.unroute("**/api/timeline?*");
+  await retry.click();
+  check(await failing.page.locator("#sidebar [data-description-toggle]").waitFor({ timeout: 5000 }).then(() => true, () => false)
+    && await retry.count() === 0, "Retry reads the details again");
+  await failing.page.keyboard.press("Escape");
+  await failing.page.locator('.tab[data-filter="mine"]').click();
+  await failing.page.route("**/api/merged?*", fail);
+  await failing.page.locator('button.merged-more[data-merged="more"]').click();
+  check(await failing.page.locator("#error-dialog[open]:has-text('boom')").waitFor({ timeout: 5000 }).then(() => true, () => false),
+    "a failed Show more says why");
+  await failing.context.close();
+
   console.log("search");
   check(await page.locator("#search-input").isHidden(), "search starts as an icon");
   await page.keyboard.press("/");
