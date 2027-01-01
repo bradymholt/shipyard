@@ -285,7 +285,7 @@ export function noteChanges() {
   const first = !signatures.size;
   for (const [key, cp] of Object.entries(state.serverState?.prs || {})) {
     const sig = JSON.stringify([cp.pr, cp.chip?.label, (cp.steps || []).map((s) => s.label),
-      (cp.cards || []).map((c) => `${c.id}:${c.kind}`)]);
+      (cp.cards || []).map((c) => `${c.id}:${c.kind}`), cp.notice?.at]);
     if (!first && signatures.get(key) !== sig) changedUntil.set(key, Date.now() + CHANGED_MS);
     signatures.set(key, sig);
   }

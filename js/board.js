@@ -416,8 +416,16 @@ function prCard(pr, parent, showAutoMerge = false, reviewMode = false) {
         ${showAutoMerge ? autoMergeChip(pr) : ""}
         ${worktreeLinks(pr)}
       </div>
+      ${noticeHtml(pr)}
       ${chip}
     </div>`;
+}
+
+// What failed or was cancelled in the background, which no next step would explain.
+function noticeHtml(pr) {
+  const notice = serverPr(pr)?.notice;
+  return notice
+    ? `<div class="card-notice" title="${esc(notice.text)}">${esc(notice.text)} · ${agoSpan(notice.at)}</div>` : "";
 }
 
 const batchCard = (pr) => (serverPr(pr)?.cards || []).find((c) => c.batch);
@@ -503,6 +511,7 @@ function batchGroupHtml(group) {
         <div class="batch-body">
           <div class="card-title"><a href="${esc(pr.url)}" target="_blank" rel="noopener">${fmtCode(pr.title)}</a></div>
           <div class="card-meta">${repoPrefix(pr)}<span class="pr-num">#${pr.number}</span> by ${esc(pr.author?.login || "ghost")}${note ? ` · ${fmtCode(note)}` : ""}</div>
+          ${noticeHtml(pr)}
         </div>
       </div>`;
   }).join("");

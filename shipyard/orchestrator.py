@@ -879,6 +879,11 @@ class Orchestrator:
         # GitHub allows one pending review, so an Approve button would fail; approve it there.
         return [p for p in out if p["action"] != "approve"] if drafted else out
 
+    def report_failure(self, snap, text):
+        """Log something that failed or was cancelled with nobody watching, and show it on the PR's card."""
+        self.db.log(snap["key"], text)
+        self.db.set_notice(snap["key"], snap.get("head"), text)
+
     # ---------- trust ladder
     def maybe_auto(self, card_id, action, payload, confidence, reason, source, checks=None):
         """Press the button for a trusted action type when confidence clears its bar.
@@ -942,11 +947,12 @@ class Orchestrator:
             result = actions.run(self.github, action, snap, payload, self.action_context(snap))
         except Exception as e:
             self.db.update_card(card_id, status="open")
-            self.db.log(snap["key"], f"tried to {action.replace('_', ' ')} automatically: {e}")
+            self.report_failure(snap, f"couldn't {action.replace('_', ' ')} automatically: {e}")
             return False
         self.record_review(snap, action, payload)
         self.record_pending(snap, action, payload)
         self.db.count_auto_run(snap["key"], action)
+        self.db.clear_notice(snap["key"])
         self.db.log(snap["key"], f"{result} automatically: {reason}" if reason else f"{result} automatically")
         self.db.update_card(card_id, status="handled", handled={
             "action": action, "result": result, "reason": reason, "payload": payload,
@@ -1100,6 +1106,7 @@ class Orchestrator:
         self.record_pending(snap, action, payload)
         self.reread_for_page(snap)
         self.db.log(key, result)
+        self.db.clear_notice(key)
         if payload.get("hold_merge"):
             self.hold_merge(snap)
         if card_id:
@@ -1140,7 +1147,7 @@ class Orchestrator:
                 return True
             self.db.update_card(card["id"], status="done", auto_wait=None)
             if broken:
-                self.db.log(key, f"stopped holding the merge: {broken}")
+                self.report_failure(snap, f"stopped holding the merge: {broken}")
             return False
 
         if not still_held(snap) or self.held():
@@ -1163,12 +1170,13 @@ class Orchestrator:
         try:
             self.do_action(key, "merge", {}, card["id"])
         except Exception as e:
-            self.db.log(key, f"tried the held merge: {e}")
+            self.report_failure(snap, f"the held merge failed: {e}")
 
     def queue_rerun(self, snap, card_id, runs):
         self.db.update_card(card_id, status="open", auto_wait={
             "action": "rerun_checks", "manual": True, "runs": runs, "head": snap.get("head"),
             "running": snap.get("checks_running") or 0})
+        self.db.clear_notice(snap["key"])
         self.db.log(snap["key"], "queued a re-run of failed jobs for when the workflow run finishes")
         self.publish()
         return {"ok": True, "result": "queued", "queued": True}
@@ -1186,7 +1194,7 @@ class Orchestrator:
         try:
             self.do_action(card["key"], "rerun_checks", {"runs": wait.get("runs")}, card["id"])
         except Exception as e:
-            self.db.log(card["key"], f"tried the queued re-run: {e}")
+            self.report_failure(snap, f"the queued re-run failed: {e}")
 
     def record_pending(self, snap, action, payload):
         """What an action just changed on GitHub, for the page's steps until the poll re-reads
@@ -1583,6 +1591,7 @@ class Orchestrator:
                 "exchange": ({"pass": exchange["name"], "at": exchange["finished"],
                               "summary": exchange["summary"], "mode": exchange["mode"]} if exchange else None),
                 "activity": self.db.activity(key),
+                "notice": self.db.notice(key, snap.get("head")) if snap.get("state") == "OPEN" else None,
                 "autoApprove": auto if auto and (auto["by"] != "default" or snap.get("my_review")) else None,
                 "pr": snap.get("page"),
                 "lists": list(dict.fromkeys((self.poller.lists.get(snap["id"]) or []) + self.lists_from_snapshot(snap))),

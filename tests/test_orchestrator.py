@@ -479,8 +479,24 @@ class AfterAction(OrchestratorCase):
         self.gh.put(self.held_their_pr(head="bbb", my_review=approved, title="Bump x to 3"), "reviewed-by:@me")
         self.poll()
         self.assertFalse(any(c[0] == "graphql" for c in self.gh.calls))
-        self.assertEqual(self.comp.db.activity("o/r#1")[-1]["text"],
-                         "stopped holding the merge: the PR changed after you approved it")
+        why = "stopped holding the merge: the PR changed after you approved it"
+        self.assertEqual(self.comp.db.activity("o/r#1")[-1]["text"], why)
+        self.assertEqual(self.comp.page_state()["prs"]["o/r#1"]["notice"]["text"], why)
+        self.comp.do_action("o/r#1", "approve", {})
+        self.assertIsNone(self.comp.page_state()["prs"]["o/r#1"]["notice"])
+
+    def test_a_failed_held_merge_says_why_until_a_new_commit(self):
+        red = {"ci": "FAILURE", "contexts": [check_run("test", "FAILURE")]}
+        self.gh.put(self.held_their_pr(requested=[VIEWER], **red), "review-requested:@me")
+        self.poll()
+        self.comp.do_action("o/r#1", "approve", {"merge": True})
+        approved = {"databaseId": 7, "state": "APPROVED", "submittedAt": "2026-10-20T11:00:00Z", "commit": {"oid": "aaa"}}
+        self.gh.put(self.held_their_pr(my_review=approved), "reviewed-by:@me")
+        self.poll()
+        with mock.patch.object(actions, "run", side_effect=actions.ActionError("Merge conflict")):
+            self.assertEqual(self.poll()["o/r#1"]["notice"]["text"], "the held merge failed: Merge conflict")
+        self.gh.put(self.held_their_pr(head="bbb", my_review=approved), "reviewed-by:@me")
+        self.assertIsNone(self.poll()["o/r#1"]["notice"])
 
     def test_turns_auto_merge_off_for_the_page(self):
         self.gh.put(pr_node(), "author:@me")
@@ -680,6 +696,24 @@ class CiFailed(OrchestratorCase):
         reruns = [c for c in self.gh.calls if c[1] == "/repos/o/r/actions/runs/22/rerun-failed-jobs"]
         self.assertEqual(len(reruns), 2)
         self.assertEqual(self.comp.page_state()["prs"]["o/r#1"]["cards"], [])
+
+    def test_a_failed_queued_rerun_says_why_on_the_pr(self):
+        self.trust("rerun_checks", False)
+        node = pr_node(ci="FAILURE", contexts=[check_run("rspec", "FAILURE", job=11, run=22)], running=2)
+        self.gh.put(node, "author:@me")
+        card = self.poll()["o/r#1"]["cards"][0]
+        self.gh.running_runs.add(22)
+        self.comp.do_action("o/r#1", "rerun_checks", {}, card["id"])
+        node["commits"]["nodes"][0]["commit"]["statusCheckRollup"]["contexts"]["checkRunCountsByState"] = []
+        with mock.patch.object(actions, "run", side_effect=actions.ActionError("No permission")):
+            self.assertEqual(self.poll()["o/r#1"]["notice"]["text"], "the queued re-run failed: No permission")
+
+    def test_a_failed_automatic_rerun_says_why_on_the_pr(self):
+        self.trust("rerun_checks")
+        self.gh.put(self.red(), "author:@me")
+        with mock.patch.object(actions, "run", side_effect=actions.ActionError("No permission")):
+            self.assertEqual(self.poll()["o/r#1"]["notice"]["text"],
+                             "couldn't rerun checks automatically: No permission")
 
     def test_rerun_while_the_run_is_going_says_so_with_queueing_off(self):
         self.trust("rerun_checks", False)
