@@ -351,7 +351,7 @@ async function revealMoreMerged() {
       if (!after || mergedItems().length >= want) break;
     }
   } catch (err) {
-    console.warn("Shipyard: loading more merged PRs failed —", err.message);
+    showError(err.message, "Couldn't load more merged PRs");
   } finally {
     state.mergedLoading = false;
     render();

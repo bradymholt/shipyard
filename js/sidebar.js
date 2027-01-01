@@ -134,7 +134,7 @@ async function loadDetail(key) {
   if (!pr) return;
   const cached = detailCache.get(key);
   if (cached && (cached.loading || cached.updatedAt === pr.updatedAt)) return;
-  detailCache.set(key, { updatedAt: pr.updatedAt, loading: true, data: cached?.data || null });
+  detailCache.set(key, { updatedAt: pr.updatedAt, loading: true, data: cached?.data || null, error: cached?.error });
   let entry;
   try {
     const draft = pr.isDraft && !isReviewPr(pr) ? "&draft=1" : "";
@@ -276,7 +276,7 @@ const myDraft = (pr) => (detailCache.get(prKey(pr))?.data?.pendingReviews?.nodes
 // Your pending review's comments, each under the code it's on, editable in place.
 function draftCommentsHtml(pr) {
   const d = detailCache.get(prKey(pr));
-  if (!d?.data) return `<p class="nc-reason">${d?.error ? `Couldn't read the draft: ${esc(d.error)}` : "Reading the draft…"}</p>`;
+  if (!d?.data) return d?.error ? "" : `<p class="nc-reason">Reading the draft…</p>`;
   const review = myDraft(pr);
   if (!review) return "";
   return review.comments.nodes.map((c) => {
@@ -689,6 +689,14 @@ function noteReply(key, commentId, body) {
   }
 }
 
+// A failed read leaves out the description, conversation, and draft, so say why.
+function detailErrorSection(pr) {
+  const d = detailCache.get(prKey(pr));
+  if (!d?.error) return "";
+  return `<div class="sb-section"><p class="nc-error">Couldn't load this PR's details: ${esc(d.error)}</p>
+    <div class="nc-actions"><button type="button" data-detail-retry${d.loading ? " disabled" : ""}>${d.loading ? "Retrying…" : "Retry"}</button></div></div>`;
+}
+
 function descriptionOpen() {
   try { return localStorage.getItem(DESCRIPTION_OPEN_KEY) !== "0"; } catch { return true; }
 }
@@ -735,7 +743,7 @@ export function renderSidebar() {
   }
   loadDetail(sidebarKey);
   markSeen(pr);
-  const html = sidebarHeader(pr) + nextSection(pr) + autoApproveSection(pr) + descriptionSection(pr) + conversationSection(pr);
+  const html = sidebarHeader(pr) + nextSection(pr) + autoApproveSection(pr) + detailErrorSection(pr) + descriptionSection(pr) + conversationSection(pr);
   if (html === lastSidebarHtml) return;
   // Re-rendering on every pushed update must not eat what you're typing.
   const active = document.activeElement;
@@ -860,6 +868,10 @@ $("#sidebar").addEventListener("click", async (e) => {
     const box = $("#sidebar").querySelector(`textarea[data-field="${CSS.escape(btn.dataset.fill)}"]`);
     if (box) box.value = btn.dataset.text;
     return;
+  }
+  if (t("[data-detail-retry]")) {
+    rereadDraft(key);
+    return renderSidebar();
   }
   if ((btn = t("[data-cv-reply]"))) {
     replying.add(btn.dataset.cvReply);
