@@ -424,6 +424,27 @@ class AfterAction(OrchestratorCase):
         self.comp.do_action("o/r#1", "merge", {})
         self.assertEqual(self.comp.page_state()["prs"]["o/r#1"]["pr"]["state"], "MERGED")
 
+    def test_a_poll_that_read_before_an_approval_does_not_undo_it(self):
+        node = pr_node(author="bob", requested=[VIEWER])
+        self.gh.put(node, "review-requested:@me")
+        self.poll()
+        self.gh.put({**node, "title": "Renamed", "updatedAt": "2026-10-21T00:00:00Z"}, "review-requested:@me")
+        poll = self.comp.poller.poll
+
+        def approve_after_reading(known_open):
+            read = poll(known_open)
+            self.comp.do_action("o/r#1", "approve", {})
+            return read
+
+        with mock.patch.object(self.comp.poller, "poll", side_effect=approve_after_reading):
+            state = self.poll()["o/r#1"]
+        self.assertNotIn("review", [s["kind"] for s in state["steps"]])
+        self.assertEqual(self.comp.db.pr("o/r#1")["my_review"]["state"], "APPROVED")
+        approved = {"databaseId": 7, "state": "APPROVED", "submittedAt": "2026-10-20T11:00:00Z", "commit": {"oid": "aaa"}}
+        self.gh.put(pr_node(author="bob", title="Renamed", my_review=approved), "reviewed-by:@me")
+        self.poll()
+        self.assertEqual(self.comp.db.pr("o/r#1")["title"], "Renamed")
+
     def test_approving_with_merge_shows_the_outcome_before_the_poll(self):
         self.gh.put(pr_node(author="bob", requested=[VIEWER]), "review-requested:@me")
         self.poll()
