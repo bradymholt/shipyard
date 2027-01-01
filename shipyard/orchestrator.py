@@ -209,6 +209,9 @@ class Orchestrator:
                                                           thread_name_prefix="pass")
         self.running = set()
         self.run_lock = threading.Lock()
+        # A poll that read GitHub before an action you took must not save over what the action recorded.
+        self.snap_lock = threading.RLock()
+        self.acted, self.action_count = {}, 0  # PR key -> the count at your latest action on it
         self.stopped = False
 
     # ---------- lifecycle
@@ -354,7 +357,7 @@ class Orchestrator:
         """Read again your merged or closed PRs that changed since Shipyard last read them,
         so a comment after the merge or close shows as a next step. They're saved without
         events: nothing reacts to a closed PR but its steps."""
-        stale = []
+        started, stale = self.action_count, []
         for pr in prs:
             if not self.viewer or (pr.get("author") or {}).get("login") != self.viewer:
                 continue
@@ -364,8 +367,10 @@ class Orchestrator:
                 stale.append(pr["id"])
         for snap in self.poller.details(stale, self.viewer) if stale else []:
             # The poll sees a PR close itself, and reacts to it.
-            if snap["state"] != "OPEN" and (self.db.pr(snap["key"]) or {}).get("state") != "OPEN":
-                self.db.save_pr(snap)
+            with self.snap_lock:
+                if (snap["state"] != "OPEN" and (self.db.pr(snap["key"]) or {}).get("state") != "OPEN"
+                        and not self.acted_since(snap["key"], started)):
+                    self.db.save_pr(snap)
 
     # ---------- publishing
     def publish(self):
@@ -396,6 +401,7 @@ class Orchestrator:
         self.status = {**self.status, "polling": True}  # so the page can say it is checking
         self.publish()
         self.refresh_worktrees()  # local, so it stays current while GitHub is unreachable
+        started = self.action_count
         viewer, snaps, listed = self.poller.poll(self.db.open_node_ids())
         self.viewer = viewer
         self.db.forget_nodes(self.poller.deleted)
@@ -404,9 +410,9 @@ class Orchestrator:
             involved = snap["mine"] or snap.get("requested_me") or snap.get("owner_review") or snap.get("my_review")
             if snap["state"] == "OPEN" and snap["id"] not in listed and not involved:
                 snap["dropped"] = True  # still open, but no longer yours to act on
+            if self.ingest(snap, started) and snap.get("dropped"):
                 for card in self.db.cards(snap["key"], ("open",)):
                     self.db.update_card(card["id"], status="done")
-            self.ingest(snap)
         for snap in self.db.prs():
             if snap.get("state") == "MERGED" or snap.get("state") == "OPEN" and not snap.get("dropped"):
                 self.resolve_stale_cards(snap)
@@ -415,9 +421,9 @@ class Orchestrator:
                 if snap["mine"] and not any(p["status"] in ("queued", "running")
                                             for p in self.db.passes(snap["key"])):
                     self.ensure_pin(snap)
-        self.refresh_stacks()
+        self.refresh_stacks(started)
         self.refresh_base_failures()
-        self.refresh_approvals()
+        self.refresh_approvals(started)
         self.checks_running = any(s.get("state") == "OPEN" and not s.get("dropped") and s.get("checks_running")
                                   and (s.get("mine") or s.get("requested_me") or s.get("my_review"))
                                   for s in self.db.prs())
@@ -429,7 +435,7 @@ class Orchestrator:
         self.db.prune()
         self.publish()
 
-    def refresh_stacks(self):
+    def refresh_stacks(self, started):
         """For each of your open PRs based on another open PR's branch, how many of that
         PR's commits it lacks. A compare of two commits never changes, so each is asked once."""
         open_prs = [s for s in self.db.prs() if s.get("state") == "OPEN" and not s.get("dropped")]
@@ -448,6 +454,8 @@ class Orchestrator:
                     print(f"Warning: comparing {snap['key']} with #{parent['number']} failed: {e}")
                     continue
             cache[pair] = self.behind_cache[pair]
+            if self.acted_since(snap["key"], started):
+                continue  # this poll's head may predate an update you just made
             stacks[snap["key"]] = {"stack_parent": parent["number"], "behind_parent": cache[pair]}
         self.stacks, self.behind_cache = stacks, cache
 
@@ -473,7 +481,7 @@ class Orchestrator:
         self.base_checks = {pair: seen for pair, seen in bases.items() if seen[0] is not None}
         self.base_failures = found
 
-    def refresh_approvals(self):
+    def refresh_approvals(self, started):
         """The workflow runs on each open fork PR's head that wait for a maintainer to approve
         them. Approving can happen on GitHub too, so each head is asked again after a while."""
         now, found = time.monotonic(), {}
@@ -489,16 +497,25 @@ class Orchestrator:
                                      if r.get("event") in ("pull_request", "pull_request_target")]
                 except Exception as e:
                     print(f"Warning: reading {snap['key']}'s workflow runs failed: {e}")
-            if at is not None:
+            if at is not None and not self.acted_since(snap["key"], started):
                 found[pair] = (at, runs)
         self.approvals = found
 
     def approval_runs(self, snap):
         return self.approvals.get((snap["repo"], snap.get("head")), (None, []))[1]
 
-    def ingest(self, snap):
-        prev = self.db.pr(snap["key"])
-        self.db.save_pr(snap)
+    def acted_since(self, key, count):
+        return self.acted.get(key, 0) > count
+
+    def ingest(self, snap, started):
+        """Save a poll's snapshot and react to what changed. False when you acted on the PR
+        after the poll began, so the next poll reads it again instead."""
+        with self.snap_lock:
+            if self.acted_since(snap["key"], started):
+                self.poller.signatures.pop(snap["id"], None)
+                return False
+            prev = self.db.pr(snap["key"])
+            self.db.save_pr(snap)
         for event in derive(prev, snap, self.config["rules"]["image_sign_off"],
                             self.config["rules"]["unasked_rereview"]):
             # Activity holds Shipyard's own actions; the page reads GitHub's timeline itself.
@@ -512,6 +529,7 @@ class Orchestrator:
                     self.react(reaction, snap)
                 except Exception as e:
                     print(f"Warning: {reaction['do']} on {snap['key']} failed: {e}")
+        return True
 
     def react(self, reaction, snap):
         do = reaction["do"]
@@ -949,8 +967,7 @@ class Orchestrator:
             self.db.update_card(card_id, status="open")
             self.report_failure(snap, f"couldn't {action.replace('_', ' ')} automatically: {e}")
             return False
-        self.record_review(snap, action, payload)
-        self.record_pending(snap, action, payload)
+        self.record_action(snap, action, payload)
         self.db.count_auto_run(snap["key"], action)
         self.db.clear_notice(snap["key"])
         self.db.log(snap["key"], f"{result} automatically: {reason}" if reason else f"{result} automatically")
@@ -1097,13 +1114,7 @@ class Orchestrator:
             self.stacks.pop(key, None)
         if action == "approve_workflows" or payload.get("approved_workflows"):
             self.approvals.pop((snap["repo"], snap.get("head")), None)
-        if action == "rerequest_review":
-            # Next steps come from the snapshot, so record the request before the poll sees it.
-            requested = snap.get("requested") or []
-            snap["requested"] = requested + [r for r in payload.get("reviewers") or [] if r not in requested]
-            self.db.save_pr(snap)
-        self.record_review(snap, action, payload)
-        self.record_pending(snap, action, payload)
+        snap = self.record_action(snap, action, payload)
         self.reread_for_page(snap)
         self.db.log(key, result)
         self.db.clear_notice(key)
@@ -1196,6 +1207,22 @@ class Orchestrator:
         except Exception as e:
             self.report_failure(snap, f"the queued re-run failed: {e}")
 
+    def record_action(self, snap, action, payload):
+        """Save what an action just changed, on the latest snapshot: a poll may have saved a
+        newer one while GitHub was taking the action. Returns that snapshot."""
+        with self.snap_lock:
+            snap = self.db.pr(snap["key"]) or snap
+            self.action_count += 1
+            self.acted[snap["key"]] = self.action_count
+            if action == "rerequest_review":
+                # Next steps come from the snapshot, so record the request before the poll sees it.
+                requested = snap.get("requested") or []
+                snap["requested"] = requested + [r for r in payload.get("reviewers") or [] if r not in requested]
+                self.db.save_pr(snap)
+            self.record_review(snap, action, payload)
+            self.record_pending(snap, action, payload)
+        return snap
+
     def record_pending(self, snap, action, payload):
         """What an action just changed on GitHub, for the page's steps until the poll re-reads
         the PR. It stays out of the fields events diff, so the poll still sees the change."""
@@ -1232,8 +1259,10 @@ class Orchestrator:
             print(f"Warning: re-reading {snap['key']} after an action failed: {e}")
             return
         if fresh:
-            snap["page"] = fresh[0]["page"]
-            self.db.save_pr(snap)
+            with self.snap_lock:
+                snap = self.db.pr(snap["key"]) or snap
+                snap["page"] = fresh[0]["page"]
+                self.db.save_pr(snap)
 
     def timeline(self, node_id, draft=False):
         return {"ok": True, "node": self.poller.timeline(node_id, draft)}
@@ -1390,7 +1419,7 @@ class Orchestrator:
             raise LookupError("That can't be undone from here.")
         snap = self.snapshot_or_error(card["key"])
         result = actions.undo(self.github, handled["action"], snap, handled.get("payload"))
-        self.record_pending(snap, f"undo_{handled['action']}", handled.get("payload") or {})
+        snap = self.record_action(snap, f"undo_{handled['action']}", handled.get("payload") or {})
         self.reread_for_page(snap)
         self.db.log(card["key"], f"undid: {result}")
         self.db.update_card(card_id, status="done", result=f"undone: {result}")
