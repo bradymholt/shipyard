@@ -30,13 +30,16 @@ CREATE TABLE IF NOT EXISTS auto_runs (key TEXT NOT NULL, action TEXT NOT NULL, c
   PRIMARY KEY (key, action));
 CREATE TABLE IF NOT EXISTS auto_approve (key TEXT PRIMARY KEY, enabled INTEGER NOT NULL, by TEXT NOT NULL,
   why TEXT, at TEXT NOT NULL);
+CREATE TABLE IF NOT EXISTS notices (key TEXT PRIMARY KEY, head TEXT NOT NULL DEFAULT '', at TEXT NOT NULL,
+  text TEXT NOT NULL);
 CREATE TABLE IF NOT EXISTS meta (key TEXT PRIMARY KEY, value TEXT NOT NULL);
 CREATE INDEX IF NOT EXISTS cards_key ON cards (key, status);
 CREATE INDEX IF NOT EXISTS passes_key ON passes (key);
 CREATE INDEX IF NOT EXISTS activity_key ON activity (key, id);
 """
 # Rows that belong to one PR, dropped with it.
-PER_PR_TABLES = ("events", "cards", "passes", "activity", "pins", "snoozes", "approval_dismissals", "auto_runs", "auto_approve")
+PER_PR_TABLES = ("events", "cards", "passes", "activity", "pins", "snoozes", "approval_dismissals", "auto_runs", "auto_approve",
+                 "notices")
 KEEP_DAYS = 14
 ACTIVITY_PER_PR = 100
 
@@ -349,6 +352,18 @@ class State:
     def activity(self, key, limit=30):
         return list(reversed(self._rows("SELECT at, text FROM activity WHERE key = ? ORDER BY id DESC LIMIT ?",
                                         (key, limit))))
+
+    def notice(self, key, head):
+        """The last background failure on a PR, while it still has the head it had then."""
+        rows = self._rows("SELECT at, text FROM notices WHERE key = ? AND head = ?", (key, head or ""))
+        return rows[0] if rows else None
+
+    def set_notice(self, key, head, text):
+        self._exec("INSERT OR REPLACE INTO notices (key, head, at, text) VALUES (?, ?, ?, ?)",
+                   (key, head or "", now_iso(), text))
+
+    def clear_notice(self, key):
+        self._exec("DELETE FROM notices WHERE key = ?", (key,))
 
     def work_since(self, since):
         """What Shipyard did since an ISO time: passes finished by kind, actions it took on
